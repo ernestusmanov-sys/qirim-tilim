@@ -73,7 +73,7 @@ docs/architecture/
   10-phase0-findings.md           — Фаза 0: обзор источников и разбор всех первичных материалов (словари, фразеология 2015, уроки, пособия по культуре речи); парсеры — tools/phase0/
   11-schema-revisions.md          — пересмотр схемы по итогам Фазы 0: находка → изменение, проверка на PostgreSQL 16 (утверждено владельцем)
   12-import-stage1.md             — этап 1 разработки: загрузка всех материалов в src.* (цифры, как запустить, дефекты, что дальше)
-  13-stage2-plan.md               — этап 2: очередь редактора (уровни А–Д, решения владельца, шаги; шаги 1–2 — генератор и API — сделаны)
+  13-stage2-plan.md               — этап 2: очередь редактора (уровни А–Д, решения владельца, шаги; шаги 1–3 — генератор, API, админка — сделаны)
 docs/sources/
   sample-letter-a.docx            — образец словаря (буква «А»), который разбирался
   sample-letter-a-parsed.json     — результат разбора (1506 статей в целевой структуре)
@@ -83,6 +83,7 @@ db/migrations/0003_candidate_text.sql   — кандидат в лексемы �
 db/migrations/0004_review_queue.sql     — очередь редактора: src.review_groups (предложения), src.review_decisions
 apps/import-worker/               — Python: раннер миграций, загрузка phase0/parsed в src.*, генератор очереди, отчёт и поиск (README внутри)
 apps/api/                         — NestJS: вход сотрудников, очередь редактора и решения в lang.* (README внутри)
+apps/admin/                       — Next.js 16: админка — экраны «Очередь» и «Карточка решения» поверх apps/api (README внутри)
 packages/contracts/api-v0.yaml    — тот же API-контракт, в месте, откуда его будет читать код
 infra/docker-compose.yml          — postgres + minio + adminer + api + import-worker для локальной разработки
 infra/.env.example                — шаблон переменных окружения

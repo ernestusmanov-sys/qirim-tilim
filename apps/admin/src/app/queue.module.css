@@ -1,0 +1,307 @@
+.main {
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 28px 32px 48px;
+}
+
+.h1 {
+  margin: 0 0 6px;
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.lead {
+  margin: 0 0 22px;
+  color: var(--muted);
+  max-width: 860px;
+}
+
+.h2 {
+  margin: 20px 0 10px;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: var(--muted);
+}
+
+.h2:first-child {
+  margin-top: 0;
+}
+
+/* ---------- сводка ---------- */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.card {
+  padding: 14px 16px;
+}
+
+.cardLabel {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.cardValue {
+  font-size: 26px;
+  font-weight: 700;
+  margin-top: 4px;
+}
+
+.cardAccent {
+  color: var(--accent);
+}
+
+/* ---------- раскладка ---------- */
+.layout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+  align-items: flex-start;
+}
+
+.filters {
+  flex: 1 1 250px;
+  max-width: 300px;
+  padding: 18px;
+}
+
+.content {
+  flex: 999 1 640px;
+  min-width: 0;
+}
+
+/* ---------- фильтры ---------- */
+.tiers {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tier,
+.tierOn {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 8px 6px;
+  border-radius: 6px;
+  font-size: 14px;
+  line-height: 1.35;
+  cursor: pointer;
+}
+
+.tierOn {
+  background: var(--accent-soft);
+}
+
+.tier input,
+.tierOn input {
+  margin-top: 3px;
+}
+
+.letters {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.letter,
+.letterOn {
+  font-size: 13px;
+  padding: 6px 0;
+  border-radius: 4px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.letterOn {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 14px;
+  padding: 4px 0;
+  cursor: pointer;
+}
+
+/* ---------- поиск и пакет ---------- */
+.search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  padding: 0 12px;
+  height: 44px;
+  margin-bottom: 12px;
+  color: var(--muted);
+}
+
+.search input {
+  border: 0;
+  outline: none;
+  font-size: 15px;
+  flex: 1;
+  background: transparent;
+  color: var(--text);
+}
+
+.search:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.batch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius);
+  padding: 10px 14px;
+  margin-bottom: 12px;
+}
+
+.batchCount {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.batchHint {
+  font-size: 13px;
+  color: #3e4a55;
+  flex: 1 1 260px;
+}
+
+.details {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+
+/* ---------- таблица ---------- */
+.tableWrap {
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  min-width: 860px;
+}
+
+.table th {
+  background: var(--surface-muted);
+  text-align: left;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 10px 12px;
+}
+
+.table td {
+  padding: 12px;
+  vertical-align: top;
+  border-top: 1px solid var(--chip);
+}
+
+.colCheck {
+  width: 36px;
+}
+
+.rowSelected td {
+  background: #f3f7fa;
+}
+
+.word {
+  font-weight: 600;
+  font-size: 15px;
+}
+
+.word a {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.word a:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.kind {
+  font-weight: 400;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.senses {
+  color: var(--text-2);
+  max-width: 420px;
+}
+
+.sources {
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.note {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.noteWarn {
+  color: var(--warn);
+  font-size: 13px;
+}
+
+.open {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.empty {
+  text-align: center;
+  color: var(--muted);
+  padding: 32px !important;
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  margin: 14px 0;
+  font-size: 14px;
+  color: var(--text-3);
+}
+
+@media (max-width: 900px) {
+  .cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .filters {
+    max-width: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .main {
+    padding: 20px 16px 40px;
+  }
+}

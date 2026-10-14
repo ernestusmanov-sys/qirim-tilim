@@ -1,0 +1,259 @@
+/* Цвета и размеры — из макета «Qırım Tilim — очередь редактора» (этап 2). */
+:root {
+  color-scheme: light;
+  --bg: #f4f3ef;
+  --surface: #ffffff;
+  --surface-muted: #f8f7f4;
+  --chip: #eceae4;
+  --border: #dcdad3;
+  --border-strong: #c7c4bb;
+  --text: #1f2328;
+  --text-2: #2b3036;
+  --text-3: #3a3f45;
+  --muted: #545a62;
+  --header: #1f2328;
+  --header-active: #3a4048;
+  --header-text: #c9ccd1;
+  --accent: #1f5f8b;
+  --accent-hover: #16466a;
+  --accent-soft: #e7eef4;
+  --accent-border: #b9cddd;
+  --accent-chip: #f1f6fa;
+  --warn: #8a4b00;
+  --warn-soft: #fff8ee;
+  --warn-border: #e2c9a3;
+  --danger: #8e2b2b;
+  --danger-border: #c9a0a0;
+  --danger-soft: #fbeeee;
+  --ok: #1d6b3a;
+  --ok-soft: #e7f4ec;
+  --tier-a-bg: #dce8f2;
+  --tier-a-fg: #163f5e;
+  --tier-b-bg: #eceae4;
+  --tier-b-fg: #3a3f45;
+  --tier-f-bg: #e8e1f2;
+  --tier-f-fg: #45306a;
+  --tier-c-bg: #fbe8cf;
+  --tier-c-fg: #6e3f00;
+  --radius: 8px;
+  --font-sans: var(--font-plex-sans), system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+a {
+  color: var(--accent);
+}
+
+a:hover {
+  color: var(--accent-hover);
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+/* ---------- кнопки ---------- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  cursor: pointer;
+  font-size: 14px;
+  white-space: nowrap;
+  text-decoration: none;
+  color: var(--text);
+}
+
+.btn:hover:not(:disabled) {
+  border-color: var(--muted);
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: #fff;
+}
+
+.btn-secondary {
+  border-color: #8fa9bf;
+}
+
+.btn-danger {
+  border-color: var(--danger-border);
+  color: var(--danger);
+}
+
+.btn-lg {
+  height: 48px;
+  padding: 0 20px;
+  font-size: 15px;
+}
+
+.btn-sm {
+  height: 32px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+
+/* ---------- поля ---------- */
+.field {
+  height: 44px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  padding: 0 12px;
+  background: var(--surface);
+  font-size: 15px;
+  width: 100%;
+}
+
+textarea.field {
+  height: auto;
+  min-height: 72px;
+  padding: 10px 12px;
+  resize: vertical;
+}
+
+/* ---------- общие блоки ---------- */
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.badge {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: var(--chip);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.tier-A {
+  background: var(--tier-a-bg);
+  color: var(--tier-a-fg);
+}
+
+.tier-B {
+  background: var(--tier-b-bg);
+  color: var(--tier-b-fg);
+}
+
+.tier-F {
+  background: var(--tier-f-bg);
+  color: var(--tier-f-fg);
+}
+
+.tier-C,
+.tier-D,
+.tier-E {
+  background: var(--tier-c-bg);
+  color: var(--tier-c-fg);
+}
+
+.badge-warn {
+  background: var(--tier-c-bg);
+  color: var(--tier-c-fg);
+}
+
+.src-code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--accent);
+}
+
+.alert {
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  font-size: 14px;
+  margin: 0 0 14px;
+}
+
+.alert-error {
+  background: var(--danger-soft);
+  border: 1px solid var(--danger-border);
+  color: var(--danger);
+}
+
+.alert-ok {
+  background: var(--ok-soft);
+  border: 1px solid #a8d3b6;
+  color: var(--ok);
+}
+
+.alert-warn {
+  background: var(--warn-soft);
+  border: 1px solid var(--warn-border);
+  color: var(--warn);
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.hint {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.loading {
+  padding: 32px;
+  color: var(--muted);
+  font-size: 14px;
+}

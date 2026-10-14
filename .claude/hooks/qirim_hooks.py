@@ -8,9 +8,10 @@ qirim-tilim; остальные проекты не затрагиваются.
   pre-edit   PreToolUse Write|Edit   — запрет правки уже существующих миграций db/migrations/NNNN_*.sql
   pre-shell  PreToolUse Bash|PowerShell — подтверждение для TRUNCATE/DROP/DELETE FROM/--reset
                                           (кроме явной цели *_test) и для записи в db/migrations
-  post-edit  PostToolUse Write|Edit  — управляющие символы в файле; typecheck+lint для apps/api,
-                                          тесты для tools/phase0 и apps/import-worker
-  stop       Stop                    — предупреждение, если API (порт 3000/3001) остался запущенным
+  post-edit  PostToolUse Write|Edit  — управляющие символы в файле; typecheck+lint для apps/api и
+                                          apps/admin, тесты для apps/admin/src/lib, tools/phase0 и
+                                          apps/import-worker
+  stop       Stop                    — предупреждение, если API или админка (порт 3000/3001) остались запущенными
 """
 
 import json
@@ -124,15 +125,22 @@ def post_edit(event):
                             "экранирование (например, \\b превратился в backspace)")
 
     rel = p.relative_to(REPO).as_posix()
-    if rel.startswith("apps/api/") and p.suffix in {".ts", ".tsx"}:
-        api = REPO / "apps" / "api"
+    app = next((a for a in ("api", "admin") if rel.startswith(f"apps/{a}/")), None)
+    if app and p.suffix in {".ts", ".tsx"} and "/node_modules/" not in rel and "/.next/" not in rel:
+        cwd = REPO / "apps" / app
         node = shutil.which("node") or "node"
-        code, out = run([node, "node_modules/typescript/bin/tsc", "-p", "tsconfig.json", "--noEmit"], api)
+        code, out = run([node, "node_modules/typescript/bin/tsc", "-p", "tsconfig.json", "--noEmit"], cwd)
         if code:
-            problems.append("typecheck apps/api:\n" + tail(out))
-        code, out = run([node, "node_modules/eslint/bin/eslint.js", "--", str(p)], api)
+            problems.append(f"typecheck apps/{app}:\n" + tail(out))
+        code, out = run([node, "node_modules/eslint/bin/eslint.js", "--", str(p)], cwd)
         if code:
             problems.append("eslint:\n" + tail(out))
+        if app == "admin" and rel.startswith("apps/admin/src/lib/"):
+            # Модуль решения (draft.ts) — встроенный тест-раннер Node, без отдельных зависимостей.
+            tests = sorted(str(t.relative_to(cwd)) for t in (cwd / "src" / "lib").glob("*.test.ts"))
+            code, out = run([node, "--test", *tests], cwd) if tests else (0, "")
+            if code:
+                problems.append("тесты apps/admin:\n" + tail(out))
     elif rel.startswith("tools/phase0/") and p.suffix == ".py":
         code, out = run([sys.executable, "-m", "pytest", "-q", "test_candidates.py"], REPO / "tools" / "phase0")
         if code:

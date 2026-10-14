@@ -1,0 +1,96 @@
+"use client";
+
+import { clearSession, currentSession, saveSession } from "./session";
+import type {
+  BatchResult, DecisionInput, DecisionResult, GroupCard, LexemeHit, LoginResponse, QueuePage, SummaryRow,
+} from "./types";
+
+export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3000").replace(/\/$/, "");
+
+export class ApiError extends Error {
+  constructor(readonly status: number, message: string, readonly body: unknown) {
+    super(message);
+  }
+}
+
+/** Сообщение NestJS: строка, массив строк (валидация) или объект с message. */
+function messageOf(body: unknown, status: number): string {
+  if (body && typeof body === "object" && "message" in body) {
+    const m = (body as { message: unknown }).message;
+    // Ошибка проверки (apps/api/src/validation.ts): называем поля, иначе редактору не понять, что не так.
+    const issues = (body as { issues?: Array<{ path: string; message: string }> }).issues;
+    if (typeof m === "string" && Array.isArray(issues) && issues.length) {
+      return `${m}: ${issues.slice(0, 5).map((i) => `${i.path} — ${i.message}`).join("; ")}`;
+    }
+    if (typeof m === "string") return m;
+    if (Array.isArray(m)) return m.join("; ");
+    if (m && typeof m === "object" && "message" in m) return String((m as { message: unknown }).message);
+  }
+  if (status === 0) return "API недоступен — проверьте, что сервер запущен";
+  return `Ошибка ${status}`;
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const session = currentSession();
+  const headers = new Headers(init.headers);
+  if (init.body) headers.set("content-type", "application/json");
+  if (session) headers.set("authorization", `Bearer ${session.token}`);
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${path}`, { ...init, headers, cache: "no-store" });
+  } catch {
+    throw new ApiError(0, messageOf(null, 0), null);
+  }
+  const text = await res.text();
+  let body: unknown = null;
+  try {
+    body = text ? JSON.parse(text) : null;
+  } catch {
+    body = text;
+  }
+  if (res.status === 401 && session) {
+    // Токен истёк или недействителен. Shell увидит пустую сессию и отправит на вход
+    // с возвратом на ту же страницу.
+    clearSession();
+  }
+  if (!res.ok) {
+    // ConflictException с объектом кладёт поля прямо в тело (message, existing_lexeme_id).
+    throw new ApiError(res.status, messageOf(body, res.status), body);
+  }
+  return body as T;
+}
+
+const qs = (params: Record<string, string | number | undefined>) => {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "") p.set(k, String(v));
+  const s = p.toString();
+  return s ? `?${s}` : "";
+};
+
+export async function login(email: string, password: string) {
+  const r = await request<LoginResponse>("/auth/staff/login", { method: "POST", body: JSON.stringify({ email, password }) });
+  saveSession({ token: r.access_token, expiresAt: Date.now() + r.expires_in * 1000, user: r.user });
+  return r.user;
+}
+
+export interface QueueFilters {
+  tier?: string;
+  status?: string;
+  clean?: string;
+  source?: string;
+  letter?: string;
+  q?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export const api = {
+  summary: () => request<SummaryRow[]>("/admin/review/summary"),
+  groups: (f: QueueFilters) => request<QueuePage>(`/admin/review/groups${qs({ ...f })}`),
+  group: (id: string) => request<GroupCard>(`/admin/review/groups/${encodeURIComponent(id)}`),
+  decide: (id: string, d: DecisionInput) =>
+    request<DecisionResult>(`/admin/review/groups/${encodeURIComponent(id)}/decision`, { method: "POST", body: JSON.stringify(d) }),
+  batchConfirm: (groupIds: string[]) =>
+    request<BatchResult>("/admin/review/batch-confirm", { method: "POST", body: JSON.stringify({ group_ids: groupIds }) }),
+  lexemes: (q: string) => request<LexemeHit[]>(`/admin/lexemes${qs({ q })}`),
+};
