@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  createDecision, draftReducer, initialDraft, mergeDecision, problems, resolvedSenses, type Draft,
+  createDecision, draftReducer, hasUkrainian, initialDraft, labelProblem, mergeDecision, problems, resolvedSenses, type Draft,
 } from "./draft.ts";
 import type { Attestation, GroupCard } from "./types.ts";
 
@@ -155,7 +155,7 @@ test("слишком длинная помета (толкование с укр
   d = draftReducer(d, { type: "sense", lex: "l0", sense: d.lexemes[0].senses[1].key, include: false });
   d = draftReducer(d, { type: "sense", lex: "l0", sense: d.lexemes[0].senses[1].key, include: true });
   assert.equal(problems(d, unmapped).length, 1);
-  assert.match(problems(d, unmapped)[0].text, /значение 1: помета длиннее 60/);
+  assert.match(problems(d, unmapped)[0].text, /значение 1: в помете украинский текст/);
   d = draftReducer(d, { type: "removeLabel", lex: "l0", sense: "l0s0", index: 1 });
   assert.deepEqual(problems(d, unmapped), []);
   const out = createDecision(d, unmapped, "");
@@ -167,4 +167,13 @@ test("номер значения в подсказке совпадает с э
   let d = draftReducer(initialDraft(card), { type: "sense", lex: "l0", sense: "l0s0", include: false });
   d = draftReducer(d, { type: "sense", lex: "l0", sense: "l0s1", ruText: ";" });
   assert.deepEqual(problems(d, unmapped).map((p) => p.text), ["«агъыз», значение 2: нет перевода"]);
+});
+
+test("помета: украинская часть, толкование вместо пометы, обычная помета", () => {
+  assert.equal(labelProblem("наслідування кипіння густої маси"), "ukrainian");
+  assert.equal(labelProblem("сорт груш / сорт груш"), "ukrainian");
+  assert.equal(labelProblem("крылатый конь, который согласно мусульманской легенде перенёс Мухаммеда"), "long");
+  assert.equal(labelProblem("перен."), null);
+  assert.equal(hasUkrainian("ставить точку на «і»"), true);
+  assert.equal(hasUkrainian("рот, уста"), false);
 });

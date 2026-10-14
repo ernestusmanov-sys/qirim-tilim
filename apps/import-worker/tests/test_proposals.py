@@ -1,6 +1,6 @@
 """Правила генератора предложений (без базы)."""
 
-from qirim_import.proposals import Attestation, build, kt_key, pair_translation, ru_norm
+from qirim_import.proposals import Attestation, build, flag_suspicious_text, kt_key, pair_translation, ru_norm
 
 
 def att(src, kind, ru=None, entry="e1", text="агъыз", status="auto_parsed", location="абзац 1"):
@@ -66,3 +66,33 @@ def test_homonyms_are_never_clean():
 def test_lesson_pair_translation():
     assert pair_translation([{"kt": "агъыз", "ru": "рот"}, {"kt": "бурун", "ru": "нос"}], "агъыз") == "рот"
     assert pair_translation([{"kt": ["Мераба"], "ru": "Привет"}], "мераба") == "Привет"
+
+
+def _krt(labels, translations=("рефрен",)):
+    return {"headword": {"lemma": "алай", "homonym": None, "grammar_raw": None, "stress_positions": []},
+            "senses": [{"number": None, "translations": list(translations), "labels": labels, "kt_variants": []}]}
+
+
+def _group(krt):
+    return flag_suspicious_text(build("алай", [att("KR", "headword", entry="kr", text="алай")], {"kr": krt}, {}))
+
+
+def test_ukrainian_in_labels_makes_group_unclean_without_changing_text():
+    g = _group(_krt(["песенный рефрен / пісенний рефрен"]))
+    assert g["issues"] == ["label_ukrainian"]
+    assert g["proposal"]["lexemes"][0]["senses"][0]["labels"] == ["песенный рефрен / пісенний рефрен"]   # не правим
+    # отдельная украинская помета без « / » и украинский без особых букв, но через « / »
+    assert _group(_krt(["наслідування кипіння густої маси"]))["issues"] == ["label_ukrainian"]
+    assert _group(_krt(["сорт груш / сорт груш"]))["issues"] == ["label_ukrainian"]
+
+
+def test_long_label_is_flagged_for_the_card():
+    long_ru = "крылатый конь, который согласно мусульманской легенде перенёс Мухаммеда из Мекки"
+    assert _group(_krt([long_ru]))["issues"] == ["long_label"]
+    both = _group(_krt(["этн. орнаментальный мотив крт. войлочного ковра / орнаментальний мотив крт. повстяного килима"]))
+    assert both["issues"] == ["label_ukrainian", "long_label"]
+
+
+def test_ukrainian_letter_in_translation_is_flagged_but_ordinary_labels_are_clean():
+    assert _group(_krt([], ["ставить точку на «і»"]))["issues"] == ["translation_ukrainian"]
+    assert _group(_krt(["уст.", "перен."], ["рефрен"]))["issues"] == []

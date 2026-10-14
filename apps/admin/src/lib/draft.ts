@@ -62,6 +62,19 @@ export const VARIANT_LABELS: Record<VariantKind, string> = {
 /** Предел длины пометы в API (SenseIn.labels в review.schemas.ts). */
 export const LABEL_MAX = 60;
 
+/** Буквы украинского, которых нет ни в русском, ни в крымскотатарской кириллице (как в генераторе). */
+const UKRAINIAN = /[іїєґІЇЄҐ]/;
+
+/** Что не так с пометой: украинская часть (её в словарь не переносим) или толкование вместо пометы. */
+export function labelProblem(label: string): "ukrainian" | "long" | null {
+  if (UKRAINIAN.test(label) || label.includes(" / ")) return "ukrainian";
+  if (label.length > LABEL_MAX) return "long";
+  return null;
+}
+
+/** Украинские буквы в переводе — только предупреждение: бывает и законно («точку над „і“»). */
+export const hasUkrainian = (text: string) => UKRAINIAN.test(text);
+
 /** Разделитель вариантов перевода в поле редактора. Запятая встречается внутри переводов, «;» — нет. */
 export const RU_SEPARATOR = "; ";
 
@@ -163,7 +176,10 @@ export function problems(draft: Draft, unmapped: Attestation[]): DraftProblem[] 
     all.forEach((s, i) => {
       if (!s.include) return;
       if (senseRu(s).length === 0) out.push({ text: `«${name}», значение ${i + 1}: нет перевода` });
-      if (s.labels.some((l) => l.length > LABEL_MAX)) {
+      const bad = s.labels.map(labelProblem);
+      if (bad.includes("ukrainian")) {
+        out.push({ text: `«${name}», значение ${i + 1}: в помете украинский текст — уберите помету` });
+      } else if (bad.includes("long")) {
         out.push({ text: `«${name}», значение ${i + 1}: помета длиннее ${LABEL_MAX} символов — похоже на толкование, попавшее в пометы; уберите её` });
       }
     });

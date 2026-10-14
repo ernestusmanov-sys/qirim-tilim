@@ -46,6 +46,9 @@ const ISSUES: Record<string, string> = {
   homonyms: "Омонимы — решение по каждому",
   duplicate_sense: "Возможный повтор значений",
   several_phraseology_entries: "Несколько записей фразеологизма",
+  label_ukrainian: "Украинский текст в пометах — убрать перед решением",
+  long_label: "Помета длиннее 60 символов (толкование в пометах)",
+  translation_ukrainian: "Украинские буквы в переводе — проверить",
 };
 
 export const issueLabel = (code: string) => ISSUES[code] ?? code;

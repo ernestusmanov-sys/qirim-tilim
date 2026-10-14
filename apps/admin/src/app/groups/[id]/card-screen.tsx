@@ -7,7 +7,7 @@ import { Shell } from "@/components/shell";
 import { filtersFrom } from "@/app/queue-screen";
 import { api, ApiError } from "@/lib/api";
 import {
-  createDecision, draftReducer, initialDraft, LABEL_MAX, mergeDecision, problems, resolvedSenses, RU_SEPARATOR, senseRu,
+  createDecision, draftReducer, hasUkrainian, initialDraft, labelProblem, mergeDecision, problems, resolvedSenses, RU_SEPARATOR, senseRu,
   VARIANT_LABELS, type Draft, type LexemeDraft, type SenseDraft,
 } from "@/lib/draft";
 import {
@@ -531,7 +531,7 @@ function SenseRow({
         ) : (
           <div className={styles.senseRu}>
             {s.labels.map((l, i) => (
-              <span key={`${i}-${l}`} className={l.length > LABEL_MAX ? styles.labelLong : styles.label}>
+              <span key={`${i}-${l}`} className={labelProblem(l) ? styles.labelLong : styles.label}>
                 {l}
                 {editable && !fromUnmapped && (
                   <button type="button" className={styles.labelX} onClick={() => onRemoveLabel(i)} aria-label={`Убрать помету «${l.slice(0, 30)}»`}>
@@ -555,6 +555,9 @@ function SenseRow({
           {s.attestations.length === 0 && !s.added && <span className="hint">Других подтверждений нет — только КР</span>}
         </div>
         {warn && <div className={styles.warnText}>Перевод «{dup.join("», «")}» есть и в другом значении — возможно, повтор.</div>}
+        {ru.some(hasUkrainian) && (
+          <div className={styles.warnText}>В переводе украинские буквы — проверьте, не попала ли украинская часть статьи.</div>
+        )}
       </div>
       {editable && !fromUnmapped && (
         <div className={styles.senseTools}>

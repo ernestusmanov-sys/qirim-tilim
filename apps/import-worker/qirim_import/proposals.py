@@ -13,7 +13,9 @@
    Подтверждение — свидетельство из другого словаря, где русское заглавие совпало с переводом
    значения. Не совпало — «неразложенное», выбирает редактор. Новых значений правила не создают.
 4. Замечания (непусто — группа не «чистая», только через карточку): омонимы, повтор перевода в
-   двух значениях, неразложенные свидетельства, статья источника на проверке, нет значений.
+   двух значениях, неразложенные свидетельства, статья источника на проверке, нет значений,
+   подозрительный текст в пометах и переводах (см. flag_suspicious_text). Текст предложения правила
+   не меняют — только помечают: решает редактор (CLAUDE.md, правило 5).
 
 Запуск: python -m qirim_import.proposals [--dry-run]
 """
@@ -27,13 +29,17 @@ from psycopg.types.json import Jsonb
 
 from .db import connect
 
-VERSION = "proposals-2"
+VERSION = "proposals-3"
 SOURCE_CODE = {  # (content_type, direction) → код источника в очереди
     ("general_dictionary", "multilingual"): "KR", ("general_dictionary", "ru_to_kt"): "RK",
     ("terminology", "ru_to_kt"): "TS", ("phraseology", "kt_to_ru"): "FS", ("lessons", None): "UR",
     ("speech_culture", None): "SC", ("etiquette", None): "ET",
 }
 KINDS = ("headword", "translation", "variant", "phrase")
+# Буквы, которых нет ни в русском, ни в крымскотатарской кириллице: след украинской части статьи,
+# просочившейся мимо разбора (решение владельца: украинский в словарь не переносим).
+UKRAINIAN = re.compile(r"[іїєґІЇЄҐ]")
+LABEL_MAX = 60                                         # предел пометы в API (SenseIn.labels)
 
 LOAD = """
 SELECT c.id, c."text", c.candidate_kind, c.usage_label,
@@ -250,6 +256,29 @@ def fill_phraseology(conn, groups_out):
         g["proposal"]["unmapped"] = []
 
 
+def flag_suspicious_text(g):
+    """Замечания о тексте значений, который нельзя переносить в словарь как есть.
+
+    label_ukrainian — в помете украинские буквы или «рус. / укр.» через « / »;
+    long_label — помета длиннее предела API (на деле толкование, попавшее в пометы);
+    translation_ukrainian — украинские буквы в переводе (бывает и законно: «точку над „і“»).
+    Любое из них делает группу не «чистой»: пакетом её не подтвердить, только через карточку.
+    """
+    found = set()
+    for lx in g["proposal"]["lexemes"]:
+        for s in lx["senses"]:
+            for label in s.get("labels") or []:
+                if UKRAINIAN.search(label) or " / " in label:
+                    found.add("label_ukrainian")
+                if len(label) > LABEL_MAX:
+                    found.add("long_label")
+            if any(UKRAINIAN.search(t) for t in s["ru"]):
+                found.add("translation_ukrainian")
+    if found:
+        g["issues"] = sorted(set(g["issues"]) | found)
+    return g
+
+
 def save(conn, groups_out):
     """Пересчитывает только группы без решения (pending/translation_only); решённые не трогает."""
     with conn.cursor() as cur:
@@ -278,6 +307,8 @@ def main(argv=None):
         phrases_by_word = phrase_index(groups.keys())
         out = [build(k, atts, krt_entries, phrases_by_word) for k, atts in groups.items()]
         fill_phraseology(conn, out)
+        for g in out:
+            flag_suspicious_text(g)
         tiers = Counter(g["tier"] for g in out)
         clean = Counter(g["tier"] for g in out if not g["issues"] and g["status"] == "pending")
         issues = Counter(i for g in out for i in g["issues"])
