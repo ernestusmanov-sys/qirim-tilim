@@ -368,6 +368,11 @@ def main(argv=None):
 
     with connect() as conn:
         if args.reset:
+            decided = conn.execute("SELECT count(*) FROM src.review_decisions").fetchone()[0]
+            if decided:
+                raise SystemExit(f"--reset запрещён: есть {decided} решений редактора, они ссылаются на записи src.*. "
+                                 "Повторная загрузка без --reset создаёт новые пакеты рядом со старыми.")
+            conn.execute("TRUNCATE src.review_groups CASCADE")
             conn.execute("TRUNCATE src.import_issues, src.lexeme_candidates, src.entry_senses, src.source_entries,"
                          " src.import_batches, src.source_files, src.sources CASCADE")
         source_ids = register_sources(conn)
