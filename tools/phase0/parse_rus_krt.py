@@ -278,7 +278,11 @@ def kt_candidates(kt_spans):
     cands, notes = [], []
 
     def add(text_, **extra):
-        p = re.sub(r"\s+", " ", text_).strip(" .;:)")
+        p = re.sub(r"\s+", " ", text_).strip(" .;:")
+        while p.startswith(")"):                                  # «)» без пары в начале — мусор разбиения
+            p = p[1:].lstrip(" .;:")
+        while p.endswith(")") and p.count(")") > p.count("("):   # хвост разбиения, не пара к «(»
+            p = p[:-1].rstrip(" .;:")
         if not p or not re.search(r"[а-яёА-ЯЁ]", p):
             return
         c = {"text": strip_acute(p), "stress_positions": stress_positions(p)}
@@ -288,8 +292,9 @@ def kt_candidates(kt_spans):
         c.update({k: v for k, v in extra.items() if v is not None})
         cands.append(c)
 
-    chunks = re.split(r"(?:^|\s)(\d{1,2})\)\s*", raw)
-    seq = [(None, chunks[0])] + [(int(chunks[j]), chunks[j + 1]) for j in range(1, len(chunks), 2)]
+    chunks = re.split(r"(?:^|\s)(\d{1,2}|[а-е])\)\s*", raw)
+    seq = [(None, chunks[0])] + [(int(chunks[j]) if chunks[j].isdigit() else chunks[j], chunks[j + 1])
+                                 for j in range(1, len(chunks), 2)]
     for sub, chunk in seq:
         for piece in split_commas(chunk):
             base, groups = detach_groups(piece)
@@ -322,18 +327,23 @@ def kt_candidates(kt_spans):
                 else:
                     kept.append((pos, g_s))
             for pos, g_s in sorted(kept, reverse=True):
-                base = base[:pos] + "(" + g_s + ") " + base[pos:].lstrip()
+                left, rest = base[:pos].rstrip(), base[pos:].strip()
+                base = (left + " " if left else "") + "(" + g_s + ")" + (" " + rest if rest else "")
             add(base, subsense=sub)
     # основной вариант идёт первым в своей части: переставлять не нужно, но альтернативы
     # добавлялись раньше основы — восстановим порядок «основа, затем её варианты»
     return reorder(cands), notes, sorted(italic_inside)
 
 
+VARIANT_GROUP = re.compile(r"(или|диал|обл|уст)\b")   # вклеенная скобка с вариантом — тоже вариант
+
+
 def detach_groups(piece):
     """Вынимает отдельно стоящие скобки. Возвращает (текст без них, [(позиция, содержимое)])."""
     base, groups, buf, depth = "", [], "", 0
     for i, ch in enumerate(piece):
-        if depth == 0 and ch == "(" and (i == 0 or not piece[i - 1].isalpha()):
+        glued = i > 0 and piece[i - 1].isalpha()
+        if depth == 0 and ch == "(" and (not glued or VARIANT_GROUP.match(piece[i + 1:])):
             depth, buf = 1, ""
             continue
         if depth:

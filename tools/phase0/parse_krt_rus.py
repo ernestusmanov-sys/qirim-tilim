@@ -95,6 +95,24 @@ def kt_variants(groups_text):
     return None
 
 
+CLAUSE_START = {"как", "что", "чтобы", "когда", "если", "пока", "хотя", "будто", "словно", "чем", "где", "куда",
+                "который", "которая", "которое", "которые", "а", "но", "да", "и", "или", "ли", "то", "так"}
+
+
+def join_clause_tails(pieces):
+    """Запятая внутри русской фразы — не граница перевода: «не успел рот раскрыть, как»,
+    «открыть дверь, чтобы проветрить». Часть, начинающаяся с союза, приклеивается к предыдущей,
+    если та — фраза из двух и более слов. Перечень однословных союзов («словно, будто») не трогаем."""
+    out = []
+    for p in pieces:
+        first = re.sub(r"́", "", p.strip()).split(" ")[0].lower() if p.strip() else ""
+        if out and first in CLAUSE_START and len(out[-1].split()) >= 2:
+            out[-1] = out[-1].rstrip() + ", " + p.strip()
+        else:
+            out.append(p)
+    return out
+
+
 def ru_translations(spans):
     """Русские переводы сегмента без примера: варианты заглавия, пояснения, сами переводы."""
     labels = labels_of(spans)
@@ -121,11 +139,43 @@ def ru_translations(spans):
             main += ch
     for lab in labels:                    # пометки уже вынесены, из текста их убираем
         main = main.replace(lab, " ", 1)
-    for piece in split_commas(main):
+    for piece in join_clause_tails(split_commas(main)):
         p = re.sub(r"\s+", " ", strip_acute(piece)).strip(" .;:,")
+        while p.startswith(")") and p.count(")") > p.count("("):   # хвост скобки из примера
+            p = p[1:].strip(" .;:,")
         if p and re.search(r"[а-яёА-ЯЁ]", p):
             out.append(p)
     return labels, out, variants, notes
+
+
+def borrow_edge_parens(kt, before, after):
+    """Скобка рядом с жирным примером часто набрана обычным шрифтом: «[B:… (или етер])… перевод»,
+    «([B:меним) ишим ~]». Недостающую скобку забираем из соседнего текста (и убираем оттуда);
+    непарную скобку на краю, которой рядом нет, отрезаем: «(то же: [B:гумфульдеп тюшмек)]»."""
+    need = kt.count("(") - kt.count(")")
+    if need > 0:
+        m = re.match(r"^(?:\s*\)){1,%d}" % need, plain(after))
+        if m:
+            kt += ")" * m.group(0).count(")")
+            after = cut_prefix(after, m.end())
+    if kt.count(")") > kt.count("(") and plain(before).rstrip().endswith("("):
+        kt = "(" + kt
+    while kt.startswith(")") or (kt.endswith(")") and kt.count(")") > kt.count("(")):
+        kt = (kt[1:] if kt.startswith(")") else kt[:-1]).strip(" ,;")
+    while kt.endswith("(") or (kt.startswith("(") and kt.count("(") > kt.count(")")):
+        kt = (kt[:-1] if kt.endswith("(") else kt[1:]).strip(" ,;")
+    return kt, after
+
+
+def cut_prefix(spans, n):
+    out = []
+    for t, k in spans:
+        if n >= len(t):
+            n -= len(t)
+            continue
+        out.append((t[n:], k))
+        n = 0
+    return out
 
 
 def parse_segment(seg, lemma):
@@ -150,7 +200,7 @@ def parse_segment(seg, lemma):
         first, last = bold[0][0], bold[-1][0]
         kt_raw = "".join(t for t, k in seg[first:last + 1] if "B" in k or not t.strip() or t.strip() in "()" or "или" in t)
         kt_disp = re.sub(r"\s+", " ", kt_raw).strip(" ,;")
-        rest = seg[last + 1:]
+        kt_disp, rest = borrow_edge_parens(kt_disp, seg[:first], seg[last + 1:])
         ex_labels, ru, variants, notes = ru_translations(rest)
         ex = {"kind": "example", "kt_raw": strip_acute(kt_disp),
               "kt": strip_acute(expand_tilde_kt(kt_disp, lemma)),
