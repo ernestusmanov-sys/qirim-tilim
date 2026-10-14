@@ -27,7 +27,7 @@ from psycopg.types.json import Jsonb
 
 from .db import connect
 
-VERSION = "proposals-1"
+VERSION = "proposals-2"
 SOURCE_CODE = {  # (content_type, direction) → код источника в очереди
     ("general_dictionary", "multilingual"): "KR", ("general_dictionary", "ru_to_kt"): "RK",
     ("terminology", "ru_to_kt"): "TS", ("phraseology", "kt_to_ru"): "FS", ("lessons", None): "UR",
@@ -207,7 +207,8 @@ def build(key, atts, krt_entries, phrases_by_word):
         "group_key": key, "display": display, "tier": tier, "lexeme_kind": kind, "sources": sources,
         "source_count": len(sources), "candidate_count": len(atts), "homonyms": max(1, len(lexemes)),
         "total_senses": total, "confirmed_senses": confirmed, "issues": sorted(set(issues)),
-        "proposal": {"lexemes": lexemes, "unmapped": unmapped, "phrases": phrases},
+        "proposal": {"lexemes": lexemes, "unmapped": unmapped, "phrases": phrases,
+                     "candidates": sorted({a["candidate"] for a in atts})},   # решение проставит им статус
         "status": "translation_only" if tier == "E" else "pending",
     }
 

@@ -1,0 +1,21 @@
+import { Module } from "@nestjs/common";
+import { JwtModule } from "@nestjs/jwt";
+import { AuthController } from "./auth/auth.controller";
+import { AuthGuard } from "./auth/auth.guard";
+import { loadKeys } from "./auth/keys";
+import { DbModule } from "./db/db.module";
+import { HealthController } from "./health.controller";
+import { ReviewController } from "./review/review.controller";
+import { ReviewService } from "./review/review.service";
+
+const keys = loadKeys();
+
+@Module({
+  imports: [
+    DbModule,
+    JwtModule.register({ privateKey: keys.privateKey, publicKey: keys.publicKey, signOptions: { algorithm: "RS256" } }),
+  ],
+  controllers: [HealthController, AuthController, ReviewController],
+  providers: [AuthGuard, ReviewService],
+})
+export class AppModule {}
