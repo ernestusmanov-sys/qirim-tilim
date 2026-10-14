@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
+import { logout, refreshSession } from "@/lib/api";
 import { roleLabel } from "@/lib/labels";
-import { clearSession, useSession, type Session } from "@/lib/session";
+import { useSession, type Session } from "@/lib/session";
 import styles from "./shell.module.css";
 
 /** Разделы из макета. Пока работает только «Очередь» — остальные появятся на следующих этапах. */
@@ -16,17 +17,34 @@ const NAV = [
   { href: "#", label: "Журнал решений", ready: false },
 ];
 
-/** Каркас страницы сотрудника: без входа отправляет на /login и возвращает обратно после него. */
+/**
+ * Каркас страницы сотрудника. Нет сессии (новая вкладка, истёк access-токен) — сначала тихо
+ * обновляемся по refresh-cookie, и только если не вышло, отправляем на /login с возвратом сюда.
+ */
 export function Shell({ children }: { children: (session: Session) => ReactNode }) {
   const session = useSession();
   const router = useRouter();
   const pathname = usePathname();
 
+  const tried = useRef(false);
   useEffect(() => {
-    if (session === null) {
+    if (session) {
+      tried.current = false;          // сессия снова есть — при следующем истечении можно обновиться заново
+      return;
+    }
+    if (session === undefined) return;
+    const toLogin = () => {
       const next = encodeURIComponent(window.location.pathname + window.location.search);
       router.replace(`/login?next=${next}`);
+    };
+    if (tried.current) {
+      toLogin();
+      return;
     }
+    tried.current = true;
+    refreshSession().then((ok) => {
+      if (!ok) toLogin();
+    });
   }, [session, router]);
 
   return (
@@ -54,8 +72,8 @@ export function Shell({ children }: { children: (session: Session) => ReactNode 
             <button
               type="button"
               className={styles.logout}
-              onClick={() => {
-                clearSession();
+              onClick={async () => {
+                await logout();
                 router.replace("/login");
               }}
             >

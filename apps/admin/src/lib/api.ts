@@ -30,11 +30,13 @@ function messageOf(body: unknown, status: number): string {
   return `Ошибка ${status}`;
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const session = currentSession();
+/** Заголовок защиты от подделки запроса: без него API не примет refresh-cookie (auth.controller.ts). */
+const CSRF = { "x-qirim-csrf": "1" };
+
+async function send(path: string, init: RequestInit, token: string | null) {
   const headers = new Headers(init.headers);
   if (init.body) headers.set("content-type", "application/json");
-  if (session) headers.set("authorization", `Bearer ${session.token}`);
+  if (token) headers.set("authorization", `Bearer ${token}`);
   let res: Response;
   try {
     res = await fetch(`${API_URL}${path}`, { ...init, headers, cache: "no-store" });
@@ -48,16 +50,68 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   } catch {
     body = text;
   }
+  return { res, body };
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const session = currentSession();
+  let { res, body } = await send(path, init, session?.token ?? null);
   if (res.status === 401 && session) {
-    // Токен истёк или недействителен. Shell увидит пустую сессию и отправит на вход
-    // с возвратом на ту же страницу.
-    clearSession();
+    // access-токен истёк: тихо обновляем по refresh-cookie и повторяем запрос один раз.
+    if (await refreshSession()) {
+      ({ res, body } = await send(path, init, currentSession()?.token ?? null));
+    }
+    // Не вышло — Shell увидит пустую сессию и отправит на вход с возвратом на ту же страницу.
+    if (res.status === 401) clearSession();
   }
   if (!res.ok) {
     // ConflictException с объектом кладёт поля прямо в тело (message, existing_lexeme_id).
     throw new ApiError(res.status, messageOf(body, res.status), body);
   }
   return body as T;
+}
+
+let refreshing: Promise<boolean> | null = null;
+
+/**
+ * Новая пара токенов по httpOnly-cookie (сам refresh-токен JavaScript не видит). Один запрос на
+ * вкладку одновременно, а между вкладками — по очереди через Web Locks: иначе две вкладки
+ * предъявили бы одну cookie и сервер счёл бы вторую попытку кражей.
+ */
+export function refreshSession(): Promise<boolean> {
+  refreshing ??= (async () => {
+    const run = async () => {
+      const { res, body } = await send("/auth/refresh", { method: "POST", credentials: "include", headers: CSRF }, null);
+      if (!res.ok) return false;
+      const r = body as Omit<LoginResponse, "refresh_token">;
+      saveSession({ token: r.access_token, expiresAt: Date.now() + r.expires_in * 1000, user: r.user });
+      return true;
+    };
+    try {
+      const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+      return locks ? await locks.request("qirim-admin-refresh", run) : await run();
+    } catch {
+      return false;
+    } finally {
+      refreshing = null;
+    }
+  })();
+  return refreshing;
+}
+
+/** Постоянный id этого браузера: у каждого устройства свой refresh-токен (повторный вход отзывает прежний). */
+function deviceId(): string {
+  const KEY = "qirim.admin.device";
+  try {
+    let id = window.localStorage.getItem(KEY);
+    if (!id) {
+      id = `web-${crypto.randomUUID()}`;
+      window.localStorage.setItem(KEY, id);
+    }
+    return id;
+  } catch {
+    return "web-admin";
+  }
 }
 
 const qs = (params: Record<string, string | number | undefined>) => {
@@ -68,9 +122,21 @@ const qs = (params: Record<string, string | number | undefined>) => {
 };
 
 export async function login(email: string, password: string) {
-  const r = await request<LoginResponse>("/auth/staff/login", { method: "POST", body: JSON.stringify({ email, password }) });
+  // credentials: include — чтобы браузер сохранил httpOnly-cookie с refresh-токеном.
+  const r = await request<LoginResponse>("/auth/staff/login", {
+    method: "POST", credentials: "include", body: JSON.stringify({ email, password, device_id: deviceId() }),
+  });
   saveSession({ token: r.access_token, expiresAt: Date.now() + r.expires_in * 1000, user: r.user });
   return r.user;
+}
+
+/** Выход: сервер отзывает refresh-токен и стирает cookie; локальную сессию чистим в любом случае. */
+export async function logout() {
+  try {
+    await send("/auth/logout", { method: "POST", credentials: "include", headers: CSRF }, null);
+  } finally {
+    clearSession();
+  }
 }
 
 export interface QueueFilters {

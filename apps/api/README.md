@@ -16,7 +16,10 @@ npm run start:dev                  # http://localhost:3000
 
 Переменные: `DATABASE_URL` (по умолчанию из `infra/.env.example`), `JWT_PRIVATE_KEY_PATH`,
 `JWT_PUBLIC_KEY_PATH`, `ACCESS_TOKEN_TTL_MIN` (20), `API_PORT` (3000), `ADMIN_ORIGIN`
-(адрес админки для CORS, по умолчанию `http://localhost:3001`).
+(адрес админки для CORS, по умолчанию `http://localhost:3001`), `REFRESH_TOKEN_TTL_DAYS` (30),
+`REFRESH_COOKIE_SAMESITE` (`strict`; `none` — если админка и API на разных сайтах),
+`REFRESH_COOKIE_SECURE` (по умолчанию — в production и при `SameSite=None`). Устройство токенов —
+`docs/architecture/05-security.md`, «Аутентификация».
 
 ## Проверки
 
@@ -39,7 +42,9 @@ DATABASE_URL=postgres://qirim:...@localhost:5432/qirim_tilim_test npm test
 
 | Метод | Путь | Кто |
 |---|---|---|
-| POST | `/auth/staff/login` | сотрудник (ученик — 401) |
+| POST | `/auth/staff/login` | сотрудник (ученик — 401); refresh-токен — в httpOnly-cookie |
+| POST | `/auth/refresh` | по refresh-токену из cookie (+ заголовок `x-qirim-csrf: 1`) или из тела |
+| POST | `/auth/logout` | то же; всегда 204 |
 | GET | `/admin/review/summary` | owner, editor, reviewer, author, analyst |
 | GET | `/admin/review/groups` | то же |
 | GET | `/admin/review/groups/{id}` | то же |

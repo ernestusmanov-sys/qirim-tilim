@@ -4,9 +4,9 @@ import { useSyncExternalStore } from "react";
 import type { StaffUser } from "./types";
 
 /**
- * Сессия сотрудника. access-токен живёт 20 минут, refresh-токенов в API пока нет
- * (13-stage2-plan.md, «Не сделано»), поэтому храним его в sessionStorage: он исчезает
- * с закрытием вкладки и не уходит на сервер админки сам по себе, как ушла бы cookie.
+ * Сессия сотрудника: короткий access-токен (20 минут) в sessionStorage этой вкладки.
+ * Долгоживущий refresh-токен JavaScript не видит — он в httpOnly-cookie у API, и по нему
+ * api.ts тихо получает новый access-токен (истёк, новая вкладка, перезагрузка).
  */
 export interface Session {
   token: string;

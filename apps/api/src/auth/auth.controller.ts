@@ -1,13 +1,49 @@
-import { Body, Controller, HttpCode, Inject, Post, UnauthorizedException } from "@nestjs/common";
-import { JwtService } from "@nestjs/jwt";
+import { Body, Controller, ForbiddenException, HttpCode, Inject, Post, Req, Res, UnauthorizedException } from "@nestjs/common";
 import { hash, verify } from "@node-rs/argon2";
+import type { CookieOptions, Request, Response } from "express";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { DbService } from "../db/db.service";
 import { parse } from "../validation";
 import { ARGON2_OPTIONS, STAFF_ROLES } from "./roles";
+import { IssuedTokens, TokensService } from "./tokens.service";
 
-const Login = z.object({ email: z.string().email(), password: z.string().min(1).max(200) });
+const DeviceId = z.string().trim().min(1).max(100).regex(/^[\w.:-]+$/);
+const Login = z.object({ email: z.string().email(), password: z.string().min(1).max(200), device_id: DeviceId.optional() });
+const TokenBody = z.object({ refresh_token: z.string().min(1).max(200).optional() }).default({});
+
+/**
+ * refresh-токен сотрудника живёт в httpOnly-cookie: JavaScript админки его не видит, так что XSS
+ * не унесёт долгоживущий доступ. Cookie ограничена путём /auth и SameSite; запросы, которые
+ * опираются на cookie, обязаны прислать заголовок CSRF_HEADER — он вызывает CORS-preflight,
+ * а CORS пускает только адрес админки (ADMIN_ORIGIN). Мобильное приложение получит и вернёт
+ * refresh-токен в теле запроса — для него cookie не нужна.
+ */
+export const REFRESH_COOKIE = "qt_refresh";
+export const CSRF_HEADER = "x-qirim-csrf";
+const COOKIE_PATH = "/auth";
+
+function cookieOptions(expires?: Date): CookieOptions {
+  const sameSite = (process.env.REFRESH_COOKIE_SAMESITE ?? "strict") as CookieOptions["sameSite"];
+  // SameSite=None браузер принимает только вместе с Secure.
+  const secure = process.env.REFRESH_COOKIE_SECURE ? process.env.REFRESH_COOKIE_SECURE === "true"
+    : process.env.NODE_ENV === "production" || sameSite === "none";
+  return { httpOnly: true, secure, sameSite, path: COOKIE_PATH, ...(expires && { expires }) };
+}
+
+function readCookie(req: Request, name: string): string | undefined {
+  for (const part of (req.headers.cookie ?? "").split(";")) {
+    const i = part.indexOf("=");
+    if (i > 0 && part.slice(0, i).trim() === name) {
+      try {
+        return decodeURIComponent(part.slice(i + 1).trim());
+      } catch {
+        return undefined;
+      }
+    }
+  }
+  return undefined;
+}
 
 let dummy: Promise<string> | null = null;
 function dummyHash(): Promise<string> {
@@ -15,18 +51,15 @@ function dummyHash(): Promise<string> {
   return dummy;
 }
 
-/** Срок жизни access-токена — ACCESS_TOKEN_TTL_MIN (infra/.env.example, по умолчанию 20 минут). */
-const TTL_MIN = Number(process.env.ACCESS_TOKEN_TTL_MIN ?? 20);
-
 @Controller("auth")
 export class AuthController {
-  constructor(@Inject(DbService) private readonly db: DbService, @Inject(JwtService) private readonly jwt: JwtService) {}
+  constructor(@Inject(DbService) private readonly db: DbService, @Inject(TokensService) private readonly tokens: TokensService) {}
 
   /** Вход сотрудника. Ученики в админку не входят (решение владельца: аккаунты разделены). */
   @Post("staff/login")
   @HttpCode(200)
-  async login(@Body() body: unknown) {
-    const { email, password } = parse(Login, body);
+  async login(@Body() body: unknown, @Res({ passthrough: true }) res: Response) {
+    const { email, password, device_id } = parse(Login, body);
     const [user] = await this.db.query<{ id: string; password_hash: string | null; role: string; display_name: string }>(
       "SELECT id, password_hash, role, display_name FROM learn.users WHERE email = $1",
       [email.toLowerCase()],
@@ -37,7 +70,55 @@ export class AuthController {
     const valid = await verify(stored, password).catch(() => false);
     const ok = valid && !!user?.password_hash && (STAFF_ROLES as readonly string[]).includes(user.role);
     if (!ok) throw new UnauthorizedException("Неверный адрес или пароль");
-    const token = await this.jwt.signAsync({ sub: user.id, role: user.role }, { algorithm: "RS256", expiresIn: `${TTL_MIN}m` });
-    return { access_token: token, expires_in: TTL_MIN * 60, user: { id: user.id, name: user.display_name, role: user.role } };
+    const issued = await this.tokens.issueForLogin(user, device_id ?? "web-admin");
+    return this.respond(issued, res, true);
+  }
+
+  /**
+   * Новая пара токенов. Токен — из cookie (админка, нужен заголовок CSRF) или из тела (мобильное
+   * приложение). Ответ — тем же каналом, каким пришёл токен.
+   */
+  @Post("refresh")
+  @HttpCode(200)
+  async refresh(@Body() body: unknown, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const { refresh_token: fromBody } = parse(TokenBody, body ?? {});
+    const fromCookie = fromBody ? undefined : this.cookieToken(req);
+    const token = fromBody ?? fromCookie;
+    if (!token) throw new UnauthorizedException("Сессия истекла — войдите заново");
+    // При ошибке cookie не стираем: проигравшая гонку вкладка стёрла бы свежую cookie соседней.
+    // Недействительная cookie безвредна — следующий вход её заменит.
+    const issued = await this.tokens.rotate(token);
+    // Сотрудник, у которого отняли роль, обновиться не сможет.
+    if (fromCookie && !(STAFF_ROLES as readonly string[]).includes(issued.user.role)) {
+      await this.tokens.revoke(issued.refresh_token);
+      throw new UnauthorizedException("Сессия истекла — войдите заново");
+    }
+    return this.respond(issued, res, !!fromCookie);
+  }
+
+  /** Выход: отзываем refresh-токен и стираем cookie. Всегда 204 — ничего не подсказываем. */
+  @Post("logout")
+  @HttpCode(204)
+  async logout(@Body() body: unknown, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const { refresh_token: fromBody } = parse(TokenBody, body ?? {});
+    const token = fromBody ?? this.cookieToken(req);
+    if (token) await this.tokens.revoke(token);
+    res.clearCookie(REFRESH_COOKIE, cookieOptions());
+  }
+
+  /** Токен из cookie — только вместе с заголовком CSRF: чужая страница его прислать не сможет. */
+  private cookieToken(req: Request): string | undefined {
+    const token = readCookie(req, REFRESH_COOKIE);
+    if (token && req.headers[CSRF_HEADER] !== "1") throw new ForbiddenException("Нет заголовка защиты от подделки запроса");
+    return token;
+  }
+
+  private respond(issued: IssuedTokens, res: Response, viaCookie: boolean) {
+    const { refresh_token, refresh_expires_at, ...rest } = issued;
+    if (viaCookie) {
+      res.cookie(REFRESH_COOKIE, refresh_token, cookieOptions(refresh_expires_at));
+      return rest;
+    }
+    return { ...rest, refresh_token, refresh_expires_at };
   }
 }

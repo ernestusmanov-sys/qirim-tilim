@@ -54,17 +54,42 @@ paths:
     post:
       tags: [auth]
       security: []                 # публичный эндпоинт
-      summary: Exchange a refresh token for a new token pair
+      summary: Exchange a refresh token for a new token pair (rotation; a replayed rotated token revokes the whole login)
+      description: >-
+        The refresh token comes either in the body (mobile client; the new one is returned in the body)
+        or in the httpOnly cookie qt_refresh set by staff login (admin; requires header x-qirim-csrf: 1,
+        the new token is set as a cookie and is not returned in the body).
+      parameters:
+        - { name: x-qirim-csrf, in: header, schema: { type: string, enum: ['1'] }, description: Required when the token comes from the cookie }
       requestBody:
-        required: true
+        required: false
         content:
           application/json:
             schema:
               type: object
-              required: [refresh_token]
               properties: { refresh_token: { type: string } }
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/AuthTokens' } } } }
+        '401': { description: 'Unknown, expired, revoked or replayed refresh token (same response for all)' }
+        '403': { description: Cookie sent without the x-qirim-csrf header }
+
+  /auth/logout:
+    post:
+      tags: [auth]
+      security: []
+      summary: Revoke the refresh token (body or cookie) and clear the cookie; always 204
+      parameters:
+        - { name: x-qirim-csrf, in: header, schema: { type: string, enum: ['1'] }, description: Required when the token comes from the cookie }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties: { refresh_token: { type: string } }
+      responses:
+        '204': { description: Logged out }
+        '403': { description: Cookie sent without the x-qirim-csrf header }
 
   /auth/staff/login:
     post:
@@ -78,7 +103,10 @@ paths:
             schema: { $ref: '#/components/schemas/LoginRequest' }
       responses:
         '200':
-          description: Access token (RS256, ACCESS_TOKEN_TTL_MIN minutes)
+          description: >-
+            Access token (RS256, ACCESS_TOKEN_TTL_MIN minutes) in the body; the refresh token is set as
+            httpOnly cookie qt_refresh (Path=/auth, SameSite per REFRESH_COOKIE_SAMESITE) and is not in the body.
+            Optional device_id in the request — one active refresh token per device.
           content:
             application/json:
               schema:
@@ -581,6 +609,7 @@ components:
       properties:
         email: { type: string, format: email }
         password: { type: string }
+        device_id: { type: string, maxLength: 100, pattern: '^[\w.:-]+$', description: 'Stable id of this browser/device; default web-admin' }
     AuthTokens:
       type: object
       properties:
