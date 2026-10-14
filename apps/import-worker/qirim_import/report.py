@@ -51,7 +51,10 @@ FROM ranked WHERE n <= %(limit)s ORDER BY title, n"""
 def table(rows, headers):
     rows = [[("" if v is None else str(v)) for v in r] for r in rows]
     widths = [min(60, max(len(h), *(len(r[i]) for r in rows))) if rows else len(h) for i, h in enumerate(headers)]
-    line = lambda r: "  ".join(c[:w].ljust(w) for c, w in zip(r, widths))   # noqa: E731
+
+    def line(r):
+        return "  ".join(c[:w].ljust(w) for c, w in zip(r, widths))
+
     print(line(headers))
     print("  ".join("-" * w for w in widths))
     for r in rows:

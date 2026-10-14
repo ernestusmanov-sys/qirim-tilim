@@ -21,6 +21,7 @@ import subprocess
 import uuid
 from collections import Counter
 from pathlib import Path
+from typing import ClassVar
 
 from psycopg.types.json import Jsonb
 
@@ -47,7 +48,7 @@ def sha256(path):
 def git_sha():
     try:
         return subprocess.check_output(["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"], text=True).strip()
-    except Exception:
+    except (OSError, subprocess.CalledProcessError):       # нет git или не репозиторий — версия кода неизвестна
         return None
 
 
@@ -73,7 +74,7 @@ def strip_spans(entry):
 class Rows:
     """Накопитель строк по таблицам; сбрасывается в базу через COPY одним заходом на пакет."""
 
-    COLUMNS = {
+    COLUMNS: ClassVar[dict[str, list[str]]] = {
         "src.source_entries": ["id", "import_batch_id", "ordinal", "headword_raw", "body_raw", "headword_spans",
                                "body_spans", "parse_status", "parse_issues", "entry_kind", "location", "section",
                                "parsed", "parse_notes", "duplicate_of_id"],
@@ -132,10 +133,9 @@ class Rows:
             if not rows:
                 continue
             cols = self.COLUMNS[table]
-            with conn.cursor() as cur:
-                with cur.copy(f"COPY {table} ({', '.join(cols)}) FROM STDIN") as cp:
-                    for r in rows:
-                        cp.write_row(r)
+            with conn.cursor() as cur, cur.copy(f"COPY {table} ({', '.join(cols)}) FROM STDIN") as cp:
+                for r in rows:
+                    cp.write_row(r)
             counts[table] = len(rows)
             rows.clear()
         return counts

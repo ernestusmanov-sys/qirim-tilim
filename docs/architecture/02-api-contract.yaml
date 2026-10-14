@@ -25,6 +25,7 @@ paths:
   /auth/register:
     post:
       tags: [auth]
+      security: []                 # публичный эндпоинт
       summary: Create a learner account
       requestBody:
         required: true
@@ -38,6 +39,8 @@ paths:
   /auth/login:
     post:
       tags: [auth]
+      security: []                 # публичный эндпоинт
+      summary: Learner sign-in with email and password
       requestBody:
         required: true
         content:
@@ -50,6 +53,8 @@ paths:
   /auth/refresh:
     post:
       tags: [auth]
+      security: []                 # публичный эндпоинт
+      summary: Exchange a refresh token for a new token pair
       requestBody:
         required: true
         content:
@@ -88,6 +93,7 @@ paths:
   /courses:
     get:
       tags: [course]
+      security: []                 # публичный эндпоинт
       summary: List available courses (learner-facing)
       responses:
         '200': { description: OK }
@@ -95,6 +101,7 @@ paths:
   /courses/{courseId}/tree:
     get:
       tags: [course]
+      security: []                 # публичный эндпоинт
       summary: Levels → sections → topics → lessons for a course, from the latest release
       parameters:
         - { name: courseId, in: path, required: true, schema: { type: string, format: uuid } }
@@ -114,6 +121,7 @@ paths:
   /lessons/{lessonId}/complete:
     post:
       tags: [learning]
+      summary: Mark a lesson as completed
       security: [{ bearerAuth: [] }]
       parameters:
         - { name: lessonId, in: path, required: true, schema: { type: string, format: uuid } }
@@ -124,23 +132,28 @@ paths:
   /dictionary/search:
     get:
       tags: [lexicon]
+      security: []                 # публичный эндпоинт
+      summary: Search the dictionary in Cyrillic or Latin script
       parameters:
         - { name: q, in: query, required: true, schema: { type: string } }
         - { name: script, in: query, schema: { type: string, enum: [cyr, lat, auto] } }
       responses:
-        '200': { description: Matching lexemes, ranked }
+        '200': { description: 'Matching lexemes, ranked' }
 
   /dictionary/lexemes/{lexemeId}:
     get:
       tags: [lexicon]
+      security: []                 # публичный эндпоинт
+      summary: Full lexeme card
       parameters:
         - { name: lexemeId, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
-        '200': { description: Full lexeme card — senses, forms, examples, audio }
+        '200': { description: 'Full lexeme card — senses, forms, examples, audio' }
 
   /dictionary/lexemes/{lexemeId}/favorite:
     post:
       tags: [lexicon]
+      summary: Add a lexeme to favorites
       security: [{ bearerAuth: [] }]
       parameters:
         - { name: lexemeId, in: path, required: true, schema: { type: string, format: uuid } }
@@ -148,6 +161,7 @@ paths:
         '204': { description: Added to favorites }
     delete:
       tags: [lexicon]
+      summary: Remove a lexeme from favorites
       security: [{ bearerAuth: [] }]
       parameters:
         - { name: lexemeId, in: path, required: true, schema: { type: string, format: uuid } }
@@ -181,14 +195,16 @@ paths:
   /learning/progress:
     get:
       tags: [learning]
+      summary: Learner progress summary
       security: [{ bearerAuth: [] }]
       responses:
-        '200': { description: XP, streak, completed lessons, weak words/topics }
+        '200': { description: 'XP, streak, completed lessons, weak words/topics' }
 
   # ---------------------------------------------------------------- sync
   /sync/pull:
     get:
       tags: [sync]
+      summary: Download content and progress changes since a cursor
       security: [{ bearerAuth: [] }]
       parameters:
         - { name: since, in: query, schema: { type: string, format: date-time } }
@@ -207,7 +223,7 @@ paths:
           application/json:
             schema: { $ref: '#/components/schemas/SyncPushBatch' }
       responses:
-        '200': { description: Accepted, with any server-side conflicts resolved per field }
+        '200': { description: 'Accepted, with any server-side conflicts resolved per field' }
 
   # --------------------------------------------------------- admin: import
   /admin/sources:
@@ -224,7 +240,7 @@ paths:
       security: [{ bearerAuth: [] }]
       summary: Start an import batch from an uploaded source file
       responses:
-        '202': { description: Accepted, processing async }
+        '202': { description: 'Accepted, processing async' }
 
   /admin/import-batches/{batchId}/preview:
     get:
@@ -381,6 +397,7 @@ paths:
   /admin/conflicts:
     get:
       tags: [admin-review]
+      summary: List source conflicts
       security: [{ bearerAuth: [] }]
       parameters:
         - { name: status, in: query, schema: { type: string, enum: [open, resolved] } }
@@ -390,7 +407,10 @@ paths:
   /admin/conflicts/{conflictId}/resolve:
     post:
       tags: [admin-review]
+      summary: Resolve a source conflict (human decision)
       security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: conflictId, in: path, required: true, schema: { type: string, format: uuid } }
       requestBody:
         required: true
         content:
@@ -466,6 +486,7 @@ paths:
   /admin/analytics/lesson-completion:
     get:
       tags: [analytics]
+      summary: Lesson completion and drop-off
       security: [{ bearerAuth: [] }]
       responses:
         '200': { description: Completion/drop-off per lesson }

@@ -129,6 +129,9 @@ def post_edit(event):
     if app and p.suffix in {".ts", ".tsx"} and "/node_modules/" not in rel and "/.next/" not in rel:
         cwd = REPO / "apps" / app
         node = shutil.which("node") or "node"
+        if app == "admin" and not (cwd / ".next" / "types").exists():
+            # Типы маршрутов (LayoutProps и др.) Next создаёт сам; на чистой копии их ещё нет.
+            run([node, "node_modules/next/dist/bin/next", "typegen"], cwd)
         code, out = run([node, "node_modules/typescript/bin/tsc", "-p", "tsconfig.json", "--noEmit"], cwd)
         if code:
             problems.append(f"typecheck apps/{app}:\n" + tail(out))
