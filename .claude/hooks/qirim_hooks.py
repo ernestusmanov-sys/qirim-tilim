@@ -1,0 +1,165 @@
+"""Хуки Claude Code для проекта Qırım Tilim.
+
+Подключены в пользовательских настройках (~/.claude/settings.json), потому что сессии обычно
+запускаются не из папки проекта. Каждый режим сам проверяет, что действие относится к
+qirim-tilim; остальные проекты не затрагиваются.
+
+Режимы (аргумент командной строки, JSON события — на stdin):
+  pre-edit   PreToolUse Write|Edit   — запрет правки уже существующих миграций db/migrations/NNNN_*.sql
+  pre-shell  PreToolUse Bash|PowerShell — подтверждение для TRUNCATE/DROP/DELETE FROM/--reset
+                                          против рабочей базы (не *_test)
+  post-edit  PostToolUse Write|Edit  — управляющие символы в файле; typecheck+lint для apps/api,
+                                          тесты для tools/phase0 и apps/import-worker
+  stop       Stop                    — предупреждение, если API (порт 3000/3001) остался запущенным
+"""
+
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+MIGRATION = re.compile(r"^\d{4}_[\w-]+\.sql$")
+DANGEROUS_SQL = re.compile(r"\b(TRUNCATE|DROP\s+(DATABASE|SCHEMA|TABLE)|DELETE\s+FROM)\b", re.I)
+CONTROL = re.compile(rb"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+CHECKED_SUFFIXES = {".py", ".ts", ".tsx", ".js", ".mjs", ".sql", ".md", ".json", ".yaml", ".yml"}
+
+
+def emit(obj):
+    sys.stdout.write(json.dumps(obj))
+    sys.exit(0)
+
+
+def in_repo(path):
+    try:
+        Path(path).resolve().relative_to(REPO)
+        return True
+    except (ValueError, OSError):
+        return False
+
+
+def target_file(event):
+    ti = event.get("tool_input") or {}
+    tr = event.get("tool_response") or {}
+    return ti.get("file_path") or (tr.get("filePath") if isinstance(tr, dict) else None)
+
+
+# ---------------------------------------------------------------- PreToolUse: правка файла
+
+def pre_edit(event):
+    f = target_file(event)
+    if not f or not in_repo(f):
+        return
+    p = Path(f).resolve()
+    if p.parent == (REPO / "db" / "migrations").resolve() and MIGRATION.match(p.name) and p.exists():
+        emit({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": (
+                f"{p.name} — уже существующая миграция. Раннеры сверяют её хэш с базой, правка задним "
+                "числом ломает все базы, где она применена. Изменение схемы — новой миграцией "
+                "(следующий номер). Если файл точно нигде не применялся, правку делает человек вручную."),
+        }})
+
+
+# ---------------------------------------------------------------- PreToolUse: команда оболочки
+
+def pre_shell(event):
+    cmd = (event.get("tool_input") or {}).get("command") or ""
+    if "qirim" not in cmd.lower() and "load_phase0" not in cmd:
+        return
+    risky = DANGEROUS_SQL.search(cmd) or re.search(r"load_phase0\b.*--reset", cmd)
+    if not risky or re.search(r"qirim_tilim_test\b", cmd):
+        return
+    emit({"hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "permissionDecision": "ask",
+        "permissionDecisionReason": (
+            f"Команда меняет или стирает данные рабочей базы Qırım Tilim ({risky.group(0)}). Там решения "
+            "редактора — ручной труд. Подтвердите, если это действительно нужно."),
+    }})
+
+
+# ---------------------------------------------------------------- PostToolUse: после правки
+
+def run(cmd, cwd, timeout=240):
+    try:
+        r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           timeout=timeout, shell=isinstance(cmd, str))
+        return r.returncode, (r.stdout + r.stderr).strip()
+    except subprocess.TimeoutExpired:
+        return 0, ""                                   # не мешаем работе, если проверка зависла
+
+
+def tail(text, n=25):
+    return "\n".join(text.splitlines()[-n:])
+
+
+def post_edit(event):
+    f = target_file(event)
+    if not f or not in_repo(f):
+        return
+    p = Path(f).resolve()
+    problems = []
+
+    if p.suffix in CHECKED_SUFFIXES and p.exists():
+        data = p.read_bytes()
+        for m in list(CONTROL.finditer(data))[:5]:
+            line = data.count(b"\n", 0, m.start()) + 1
+            problems.append(f"управляющий символ 0x{m.group(0)[0]:02x} в строке {line} — вероятно, испорченное "
+                            "экранирование (например, \\b превратился в backspace)")
+
+    rel = p.relative_to(REPO).as_posix()
+    if rel.startswith("apps/api/") and p.suffix in {".ts", ".tsx"}:
+        api = REPO / "apps" / "api"
+        code, out = run("npx tsc -p tsconfig.json --noEmit", api)
+        if code:
+            problems.append("typecheck apps/api:\n" + tail(out))
+        code, out = run(f'npx eslint "{p}"', api)
+        if code:
+            problems.append("eslint:\n" + tail(out))
+    elif rel.startswith("tools/phase0/") and p.suffix == ".py":
+        code, out = run([sys.executable, "-m", "pytest", "-q", "test_candidates.py"], REPO / "tools" / "phase0")
+        if code:
+            problems.append("тесты tools/phase0:\n" + tail(out))
+    elif rel.startswith("apps/import-worker/") and p.suffix == ".py":
+        worker = REPO / "apps" / "import-worker"
+        py = worker / ".venv" / "Scripts" / "python.exe"
+        code, out = run([str(py if py.exists() else sys.executable), "-m", "pytest", "-q"], worker)
+        if code:
+            problems.append("тесты apps/import-worker:\n" + tail(out))
+
+    if problems:
+        emit({"decision": "block", "reason": f"Проверки после правки {rel} не прошли:\n\n" + "\n\n".join(problems)})
+
+
+# ---------------------------------------------------------------- Stop
+
+def stop(_event):
+    busy = []
+    for port in (3000, 3001):
+        with socket.socket() as s:
+            s.settimeout(0.3)
+            if s.connect_ex(("127.0.0.1", port)) == 0:
+                busy.append(port)
+    if busy:
+        emit({"systemMessage": (
+            f"Порт {', '.join(map(str, busy))} занят — возможно, остался запущенным API или админка Qırım Tilim. "
+            "Если сервер больше не нужен, остановите процесс node (иначе следующий запуск упадёт с EADDRINUSE).")})
+
+
+def main():
+    mode = sys.argv[1] if len(sys.argv) > 1 else ""
+    try:
+        event = json.loads(sys.stdin.buffer.read().decode("utf-8") or "{}")
+    except ValueError:
+        event = {}
+    {"pre-edit": pre_edit, "pre-shell": pre_shell, "post-edit": post_edit, "stop": stop}.get(mode, lambda e: None)(event)
+
+
+if __name__ == "__main__":
+    os.environ.setdefault("PYTHONIOENCODING", "utf-8")
+    main()
