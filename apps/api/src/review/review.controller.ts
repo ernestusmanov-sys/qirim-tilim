@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Req, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Inject, Param, ParseUUIDPipe, Post, Query, Req, UseGuards } from "@nestjs/common";
 import type { Request } from "express";
 import { Actor, AuthGuard, Roles } from "../auth/auth.guard";
 import { REVIEW_DECIDE, REVIEW_READ } from "../auth/roles";
@@ -12,7 +12,7 @@ type AuthedRequest = Request & { actor: Actor };
 @Controller("admin")
 @UseGuards(AuthGuard)
 export class ReviewController {
-  constructor(private readonly review: ReviewService) {}
+  constructor(@Inject(ReviewService) private readonly review: ReviewService) {}
 
   @Get("review/summary")
   @Roles(...REVIEW_READ)

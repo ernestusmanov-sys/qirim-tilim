@@ -1,4 +1,4 @@
-import { Body, Controller, HttpCode, Post, UnauthorizedException } from "@nestjs/common";
+import { Body, Controller, HttpCode, Inject, Post, UnauthorizedException } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
 import { hash, verify } from "@node-rs/argon2";
 import { randomBytes } from "node:crypto";
@@ -20,7 +20,7 @@ const TTL_MIN = Number(process.env.ACCESS_TOKEN_TTL_MIN ?? 20);
 
 @Controller("auth")
 export class AuthController {
-  constructor(private readonly db: DbService, private readonly jwt: JwtService) {}
+  constructor(@Inject(DbService) private readonly db: DbService, @Inject(JwtService) private readonly jwt: JwtService) {}
 
   /** Вход сотрудника. Ученики в админку не входят (решение владельца: аккаунты разделены). */
   @Post("staff/login")

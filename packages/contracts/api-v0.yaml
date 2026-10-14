@@ -61,6 +61,29 @@ paths:
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/AuthTokens' } } } }
 
+  /auth/staff/login:
+    post:
+      tags: [auth]
+      summary: Staff login for the admin; learner accounts are refused (owner decision, question 7)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: Access token (RS256, ACCESS_TOKEN_TTL_MIN minutes)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  access_token: { type: string }
+                  expires_in: { type: integer }
+                  user: { type: object, properties: { id: { type: string }, name: { type: string }, role: { type: string } } }
+        '401': { description: Invalid credentials (same response for unknown email and wrong password) }
+
   # -------------------------------------------------------------- course
   /courses:
     get:
@@ -224,30 +247,134 @@ paths:
         '200': { description: Import report }
 
   # --------------------------------------------------------- admin: review
-  /admin/lexeme-candidates:
+  # Решения по группам одинаковых написаний, не по каждому кандидату (13-stage2-plan.md):
+  # 356 тыс. кандидатов → 92 тыс. групп. Реализовано в apps/api (этап 2, шаг 2).
+  /admin/review/summary:
     get:
       tags: [admin-review]
       security: [{ bearerAuth: [] }]
-      summary: Queue of extracted KT candidates pending merge/create decisions
-      parameters:
-        - { name: status, in: query, schema: { type: string, enum: [pending, merged, created_new, rejected] } }
+      summary: Groups by tier and status, with the number of clean (batch-confirmable) groups
       responses:
-        '200': { description: OK }
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    tier: { type: string, enum: [A, B, F, C, D, E] }
+                    status: { $ref: '#/components/schemas/ReviewStatus' }
+                    total: { type: integer }
+                    clean: { type: integer }
 
-  /admin/lexeme-candidates/{candidateId}/resolve:
+  /admin/review/groups:
+    get:
+      tags: [admin-review]
+      security: [{ bearerAuth: [] }]
+      summary: Editor queue (owner, editor, reviewer, author, analyst may read)
+      parameters:
+        - { name: tier, in: query, schema: { type: string, enum: [A, B, F, C, D, E] } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/ReviewStatus' } }
+        - { name: clean, in: query, schema: { type: string, enum: ['true', 'false'] }, description: only clean or only with issues }
+        - { name: source, in: query, schema: { type: string, enum: [KR, RK, TS, FS, UR, SC, ET] } }
+        - { name: letter, in: query, schema: { type: string }, description: "first letter; к excludes къ, г excludes гъ, н excludes нъ, д excludes дж" }
+        - { name: q, in: query, schema: { type: string }, description: spelling prefix or Russian translation in proposed senses }
+        - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 200 } }
+        - { name: offset, in: query, schema: { type: integer, default: 0 } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total: { type: integer }
+                  items: { type: array, items: { $ref: '#/components/schemas/ReviewGroupRow' } }
+
+  /admin/review/groups/{groupId}:
+    get:
+      tags: [admin-review]
+      security: [{ bearerAuth: [] }]
+      summary: Decision card — proposal, source entries, phrases with the word, past decisions
+      parameters:
+        - { name: groupId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/ReviewGroup' } } } }
+        '404': { description: Not found }
+
+  /admin/review/groups/{groupId}/decision:
     post:
       tags: [admin-review]
       security: [{ bearerAuth: [] }]
+      summary: >
+        Decide on a group (owner, editor, reviewer). create and merge write lang.* in one transaction with
+        ops.revisions, candidate statuses and the decision log; new lexemes get review_status imported.
+      parameters:
+        - { name: groupId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReviewDecision' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  decision_id: { type: string, format: uuid }
+                  status: { $ref: '#/components/schemas/ReviewStatus' }
+                  lexeme_ids: { type: array, items: { type: string, format: uuid } }
+        '400': { description: 'Invalid payload, or an attestation that does not belong to this group' }
+        '403': { description: 'Role may not decide (author, analyst, support)' }
+        '409': { description: 'Group already decided, or the lexeme already exists (body carries existing_lexeme_id)' }
+
+  /admin/review/batch-confirm:
+    post:
+      tags: [admin-review]
+      security: [{ bearerAuth: [] }]
+      summary: Confirm proposals as-is — only clean groups of tiers A, B, F (owner decision 2026-10-14)
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [action]
+              required: [group_ids]
               properties:
-                action: { type: string, enum: [merge_into_existing, create_new, reject] }
-                target_lexeme_id: { type: string, format: uuid, nullable: true }
+                group_ids: { type: array, minItems: 1, maxItems: 200, items: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Per-group result; groups with issues are refused individually
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  confirmed: { type: integer }
+                  failed: { type: integer }
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        group_id: { type: string, format: uuid }
+                        ok: { type: boolean }
+                        lexeme_ids: { type: array, items: { type: string, format: uuid } }
+                        error: { type: string }
+
+  /admin/lexemes:
+    get:
+      tags: [admin-review]
+      security: [{ bearerAuth: [] }]
+      summary: Find an existing lexeme to merge into (prefix or trigram similarity)
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string } }
       responses:
         '200': { description: OK }
 
@@ -355,6 +482,71 @@ components:
   securitySchemes:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
   schemas:
+    ReviewStatus:
+      type: string
+      enum: [pending, postponed, decided, rejected, translation_only]
+    ReviewGroupRow:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        group_key: { type: string }
+        display: { type: string }
+        tier: { type: string, enum: [A, B, F, C, D, E] }
+        lexeme_kind: { type: string }
+        sources: { type: array, items: { type: string } }
+        source_count: { type: integer }
+        homonyms: { type: integer }
+        total_senses: { type: integer }
+        confirmed_senses: { type: integer }
+        issues: { type: array, items: { type: string }, description: empty means clean }
+        status: { $ref: '#/components/schemas/ReviewStatus' }
+        senses_preview: { type: string, nullable: true }
+    ReviewGroup:
+      allOf:
+        - $ref: '#/components/schemas/ReviewGroupRow'
+        - type: object
+          properties:
+            proposal: { type: object, description: "lexemes (homonym, lemma, entry, variants, senses with attestations), unmapped, phrases, candidates" }
+            entries: { type: array, items: { type: object } }
+            phrases: { type: array, items: { type: object } }
+            decisions: { type: array, items: { type: object } }
+    ReviewSense:
+      type: object
+      required: [ru]
+      properties:
+        ru: { type: array, minItems: 1, items: { type: string } }
+        labels: { type: array, items: { type: string } }
+        government_ru: { type: string, nullable: true }
+        gloss_ru: { type: string, nullable: true }
+        attestations: { type: array, items: { type: string, format: uuid }, description: candidate ids of this group }
+    ReviewVariant:
+      type: object
+      required: [text]
+      properties:
+        text: { type: string }
+        kind: { type: string, enum: [alternative, dialect, colloquial, vernacular, archaic, spelling] }
+    ReviewLexeme:
+      type: object
+      required: [lemma, lexeme_kind, senses]
+      properties:
+        lemma: { type: string }
+        lexeme_kind: { type: string, enum: [word, compound, idiom, proverb, saying, speech_formula, term] }
+        homonym_index: { type: integer, nullable: true }
+        grammar_note: { type: string, nullable: true }
+        stress_positions: { type: array, items: { type: integer }, nullable: true }
+        variants: { type: array, items: { $ref: '#/components/schemas/ReviewVariant' } }
+        senses: { type: array, minItems: 1, items: { $ref: '#/components/schemas/ReviewSense' } }
+        source_entry: { type: string, format: uuid, nullable: true }
+    ReviewDecision:
+      type: object
+      required: [action]
+      properties:
+        action: { type: string, enum: [create, merge, postpone, reject] }
+        lexemes: { type: array, items: { $ref: '#/components/schemas/ReviewLexeme' }, description: for create }
+        target_lexeme_id: { type: string, format: uuid, description: for merge }
+        senses: { type: array, items: { $ref: '#/components/schemas/ReviewSense' }, description: for merge }
+        variants: { type: array, items: { $ref: '#/components/schemas/ReviewVariant' }, description: for merge }
+        note: { type: string, nullable: true }
     RegisterRequest:
       type: object
       required: [email, password]

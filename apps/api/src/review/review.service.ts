@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { PoolClient } from "pg";
 import { Actor } from "../auth/auth.guard";
 import { DbService } from "../db/db.service";
@@ -30,7 +30,7 @@ interface GroupRow {
 
 @Injectable()
 export class ReviewService {
-  constructor(private readonly db: DbService) {}
+  constructor(@Inject(DbService) private readonly db: DbService) {}
 
   // ------------------------------------------------------------------ чтение
 
