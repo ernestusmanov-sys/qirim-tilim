@@ -25,6 +25,9 @@ python -m qirim_import.migrate --status   # что применено, что о
 python -m qirim_import.load_phase0 --root "D:\новая темка"           # загрузить phase0/parsed в src.*
 python -m qirim_import.load_phase0 --root "D:\новая темка" --reset   # то же, очистив src.* (только разработка)
 
+python -m qirim_import.proposals          # собрать очередь редактора (src.review_groups); решённые группы не трогает
+python -m qirim_import.proposals --dry-run   # только посчитать уровни и замечания
+
 python -m qirim_import.report             # сводка по источникам, статусам и замечаниям
 python -m qirim_import.report --search агъыз   # где встречается слово во всех основных редакциях
 
