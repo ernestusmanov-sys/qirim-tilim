@@ -1,0 +1,405 @@
+openapi: 3.0.3
+info:
+  title: Qırım Tilim API — draft v0
+  version: "0.1.0"
+  description: >
+    Draft contract, not for implementation yet. Covers the MVP surface only
+    (learner client + minimum admin actions). Mobile/web/admin all use this
+    same API — no client talks to the database directly.
+servers:
+  - url: https://api.qirimtilim.example/v1
+
+tags:
+  - name: auth
+  - name: course
+  - name: lexicon
+  - name: learning
+  - name: sync
+  - name: admin-import
+  - name: admin-review
+  - name: admin-content
+  - name: analytics
+
+paths:
+  # ---------------------------------------------------------------- auth
+  /auth/register:
+    post:
+      tags: [auth]
+      summary: Create a learner account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/AuthTokens' } } } }
+        '409': { description: Email already registered }
+
+  /auth/login:
+    post:
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/AuthTokens' } } } }
+        '401': { description: Invalid credentials }
+
+  /auth/refresh:
+    post:
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties: { refresh_token: { type: string } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/AuthTokens' } } } }
+
+  # -------------------------------------------------------------- course
+  /courses:
+    get:
+      tags: [course]
+      summary: List available courses (learner-facing)
+      responses:
+        '200': { description: OK }
+
+  /courses/{courseId}/tree:
+    get:
+      tags: [course]
+      summary: Levels → sections → topics → lessons for a course, from the latest release
+      parameters:
+        - { name: courseId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: OK }
+
+  /lessons/{lessonId}:
+    get:
+      tags: [course]
+      summary: Full lesson content (resolved blocks) from the latest release
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: lessonId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: OK }
+
+  /lessons/{lessonId}/complete:
+    post:
+      tags: [learning]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: lessonId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: Progress + XP updated }
+
+  # ------------------------------------------------------------- lexicon
+  /dictionary/search:
+    get:
+      tags: [lexicon]
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string } }
+        - { name: script, in: query, schema: { type: string, enum: [cyr, lat, auto] } }
+      responses:
+        '200': { description: Matching lexemes, ranked }
+
+  /dictionary/lexemes/{lexemeId}:
+    get:
+      tags: [lexicon]
+      parameters:
+        - { name: lexemeId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: Full lexeme card — senses, forms, examples, audio }
+
+  /dictionary/lexemes/{lexemeId}/favorite:
+    post:
+      tags: [lexicon]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: lexemeId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204': { description: Added to favorites }
+    delete:
+      tags: [lexicon]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: lexemeId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204': { description: Removed from favorites }
+
+  # ------------------------------------------------------------ learning
+  /exercises/{exerciseId}/submit:
+    post:
+      tags: [learning]
+      security: [{ bearerAuth: [] }]
+      summary: Submit an answer; server checks it against answer_rules and logs a review_event
+      parameters:
+        - { name: exerciseId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ExerciseSubmission' }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/ExerciseResult' } } } }
+
+  /learning/queue:
+    get:
+      tags: [learning]
+      security: [{ bearerAuth: [] }]
+      summary: Personalized training queue — due SRS items + weak topics
+      responses:
+        '200': { description: OK }
+
+  /learning/progress:
+    get:
+      tags: [learning]
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: XP, streak, completed lessons, weak words/topics }
+
+  # ---------------------------------------------------------------- sync
+  /sync/pull:
+    get:
+      tags: [sync]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: since, in: query, schema: { type: string, format: date-time } }
+        - { name: device_id, in: query, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Content + progress deltas since cursor }
+
+  /sync/push:
+    post:
+      tags: [sync]
+      security: [{ bearerAuth: [] }]
+      summary: Upload queued offline events (review_events, xp_events, progress) — idempotent by client event id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SyncPushBatch' }
+      responses:
+        '200': { description: Accepted, with any server-side conflicts resolved per field }
+
+  # --------------------------------------------------------- admin: import
+  /admin/sources:
+    post:
+      tags: [admin-import]
+      security: [{ bearerAuth: [] }]
+      summary: Register a source (dictionary/book) and upload its file
+      responses:
+        '201': { description: Created }
+
+  /admin/import-batches:
+    post:
+      tags: [admin-import]
+      security: [{ bearerAuth: [] }]
+      summary: Start an import batch from an uploaded source file
+      responses:
+        '202': { description: Accepted, processing async }
+
+  /admin/import-batches/{batchId}/preview:
+    get:
+      tags: [admin-import]
+      security: [{ bearerAuth: [] }]
+      summary: Parsed entries, column mapping (for tabular), flagged issues — before confirmation
+      parameters:
+        - { name: batchId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: OK }
+
+  /admin/import-batches/{batchId}/confirm:
+    post:
+      tags: [admin-import]
+      security: [{ bearerAuth: [] }]
+      summary: Commit reviewed entries from src.* into lexeme_candidates / lang.* per section 4 of the spec
+      parameters:
+        - { name: batchId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: Import report }
+
+  # --------------------------------------------------------- admin: review
+  /admin/lexeme-candidates:
+    get:
+      tags: [admin-review]
+      security: [{ bearerAuth: [] }]
+      summary: Queue of extracted KT candidates pending merge/create decisions
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [pending, merged, created_new, rejected] } }
+      responses:
+        '200': { description: OK }
+
+  /admin/lexeme-candidates/{candidateId}/resolve:
+    post:
+      tags: [admin-review]
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string, enum: [merge_into_existing, create_new, reject] }
+                target_lexeme_id: { type: string, format: uuid, nullable: true }
+      responses:
+        '200': { description: OK }
+
+  /admin/conflicts:
+    get:
+      tags: [admin-review]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [open, resolved] } }
+      responses:
+        '200': { description: OK }
+
+  /admin/conflicts/{conflictId}/resolve:
+    post:
+      tags: [admin-review]
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [resolution]
+              properties:
+                resolution: { type: string, enum: [primary, accepted, dialect, deprecated, needs_review] }
+                note: { type: string }
+      responses:
+        '200': { description: OK }
+
+  /admin/sources/{sourceId}/entries/{entryId}:
+    get:
+      tags: [admin-review]
+      security: [{ bearerAuth: [] }]
+      summary: "'Source view' — jump from a lexeme/translation to the original scanned/extracted record"
+      parameters:
+        - { name: sourceId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: entryId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: OK }
+
+  # --------------------------------------------------------- admin: content
+  /admin/lessons/{lessonId}/blocks:
+    put:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Replace the ordered block list for a lesson (lesson builder save)
+      parameters:
+        - { name: lessonId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: OK }
+
+  /admin/exercises:
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Create an exercise (config validated against its type's JSON Schema — see exercise-config-schemas)
+      responses:
+        '201': { description: Created }
+
+  /admin/exercises/ai-generate:
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: "AI Content Assistant — takes a lexeme_id list, returns draft exercises into ops.ai_suggestions (never published directly)"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lexeme_ids, exercise_types]
+              properties:
+                lexeme_ids: { type: array, items: { type: string, format: uuid } }
+                exercise_types: { type: array, items: { type: string } }
+      responses:
+        '202': { description: Suggestions queued for review }
+
+  /admin/courses/{courseId}/publish:
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Resolve the current draft content tree into an immutable release snapshot
+      parameters:
+        - { name: courseId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '201': { description: Release created }
+
+  # ---------------------------------------------------------- analytics
+  /admin/analytics/lesson-completion:
+    get:
+      tags: [analytics]
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Completion/drop-off per lesson }
+
+  /admin/analytics/difficult-items:
+    get:
+      tags: [analytics]
+      security: [{ bearerAuth: [] }]
+      summary: Words/grammar topics with the highest error rate, from review_events
+      responses:
+        '200': { description: OK }
+
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  schemas:
+    RegisterRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, minLength: 8 }
+        display_name: { type: string }
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string }
+    AuthTokens:
+      type: object
+      properties:
+        access_token: { type: string }
+        refresh_token: { type: string }
+        expires_in: { type: integer }
+    ExerciseSubmission:
+      type: object
+      required: [client_event_id, answer]
+      properties:
+        client_event_id: { type: string, format: uuid, description: "for idempotent offline sync" }
+        answer: { type: object, description: "shape depends on exercise_type" }
+        response_ms: { type: integer }
+    ExerciseResult:
+      type: object
+      properties:
+        correct: { type: boolean }
+        matched_rule: { type: string, enum: [primary, accepted, typo_tolerant, rejected] }
+        correct_answer_shown: { type: string }
+        srs_next_review_at: { type: string, format: date-time }
+    SyncPushBatch:
+      type: object
+      required: [device_id, events]
+      properties:
+        device_id: { type: string }
+        events:
+          type: array
+          items:
+            type: object
+            required: [client_event_id, kind, occurred_at, payload]
+            properties:
+              client_event_id: { type: string, format: uuid }
+              kind: { type: string, enum: [review_event, xp_event, progress_event, setting_change] }
+              occurred_at: { type: string, format: date-time }
+              payload: { type: object }

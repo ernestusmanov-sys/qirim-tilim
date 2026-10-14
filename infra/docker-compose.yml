@@ -1,0 +1,85 @@
+# Qırım Tilim — local development environment (draft v0)
+# Not for production use: no secrets management, no TLS, single replicas.
+name: qirim-tilim-dev
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ${DB_USER:-qirim}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-qirim_dev_only}
+      POSTGRES_DB: ${DB_NAME:-qirim_tilim}
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./db/migrations:/migrations:ro   # mounted read-only for manual inspection, not auto-applied
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-qirim}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Local S3-compatible object storage, stands in for whatever is chosen for
+  # staging/production (see qirim-tilim-repo-infra-v0.md).
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${STORAGE_ACCESS_KEY:-qirim_minio}
+      MINIO_ROOT_PASSWORD: ${STORAGE_SECRET_KEY:-qirim_minio_dev_only}
+    ports:
+      - "${STORAGE_PORT:-9000}:9000"
+      - "${STORAGE_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # DB inspection UI — helpful during import/review work, not part of the product.
+  adminer:
+    image: adminer:latest
+    ports:
+      - "${ADMINER_PORT:-8081}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    build:
+      context: ../../apps/api
+      dockerfile: Dockerfile.dev
+    env_file: ../../.env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    ports:
+      - "${API_PORT:-3000}:3000"
+    volumes:
+      - ../../apps/api:/app
+      - /app/node_modules       # keep container's own node_modules, don't shadow with host mount
+    command: npm run start:dev
+
+  # Import worker (Python) — separate service since its dependency set (OCR,
+  # docx/pdf parsing) has nothing in common with the Node API.
+  import-worker:
+    build:
+      context: ../../apps/import-worker
+      dockerfile: Dockerfile.dev
+    env_file: ../../.env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    volumes:
+      - ../../apps/import-worker:/app
+
+volumes:
+  pg_data:
+  minio_data:

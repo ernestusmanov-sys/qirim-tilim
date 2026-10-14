@@ -1,0 +1,95 @@
+# .github/workflows/ci.yml — draft v0
+# Runs on every push and PR. Split by app so a Python-only change doesn't
+# wait on Node jobs and vice versa. Nothing here deploys anything yet.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/api
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: qirim
+          POSTGRES_PASSWORD: qirim_ci
+          POSTGRES_DB: qirim_tilim_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U qirim"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: apps/api/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - name: Apply migrations to test DB
+        run: npm run migrate:up
+        env:
+          DATABASE_URL: postgres://qirim:qirim_ci@localhost:5432/qirim_tilim_test
+      - run: npm test
+        env:
+          DATABASE_URL: postgres://qirim:qirim_ci@localhost:5432/qirim_tilim_test
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "20", cache: npm, cache-dependency-path: apps/web/package-lock.json }
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+
+  admin:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/admin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "20", cache: npm, cache-dependency-path: apps/admin/package-lock.json }
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+
+  import-worker:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/import-worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - run: ruff check .
+      - run: pytest
+
+  contracts:
+    # Keeps packages/contracts (OpenAPI + generated types) from drifting
+    # silently out of sync with what apps/api actually serves.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - run: npx @redocly/cli lint packages/contracts/api-v0.yaml
