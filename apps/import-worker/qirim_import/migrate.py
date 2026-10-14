@@ -28,7 +28,8 @@ def migration_files(directory=MIGRATIONS):
 
 
 def sha256(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    """Хэш без учёта концов строк: git на Windows отдаёт файл с CRLF, на сервере — с LF."""
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
 def main(argv=None):
