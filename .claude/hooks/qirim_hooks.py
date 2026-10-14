@@ -7,7 +7,7 @@ qirim-tilim; остальные проекты не затрагиваются.
 Режимы (аргумент командной строки, JSON события — на stdin):
   pre-edit   PreToolUse Write|Edit   — запрет правки уже существующих миграций db/migrations/NNNN_*.sql
   pre-shell  PreToolUse Bash|PowerShell — подтверждение для TRUNCATE/DROP/DELETE FROM/--reset
-                                          против рабочей базы (не *_test)
+                                          (кроме явной цели *_test) и для записи в db/migrations
   post-edit  PostToolUse Write|Edit  — управляющие символы в файле; typecheck+lint для apps/api,
                                           тесты для tools/phase0 и apps/import-worker
   stop       Stop                    — предупреждение, если API (порт 3000/3001) остался запущенным
@@ -16,6 +16,7 @@ qirim-tilim; остальные проекты не затрагиваются.
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -67,28 +68,38 @@ def pre_edit(event):
 
 # ---------------------------------------------------------------- PreToolUse: команда оболочки
 
+def ask(reason):
+    emit({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
+                                 "permissionDecisionReason": reason}})
+
+
+def only_test_db(cmd):
+    """Команда явно нацелена на qirim_tilim_test и не упоминает другие базы qirim_tilim."""
+    return bool(re.search(r"qirim_tilim_test\b", cmd)) and not re.search(r"qirim_tilim(?!_test\b)", cmd)
+
+
 def pre_shell(event):
     cmd = (event.get("tool_input") or {}).get("command") or ""
-    if "qirim" not in cmd.lower() and "load_phase0" not in cmd:
-        return
+    # Базу можно выбрать и без слова qirim (PGDATABASE, DATABASE_URL), поэтому опасный SQL
+    # проверяется в любой команде; освобождается только явная цель *_test.
     risky = DANGEROUS_SQL.search(cmd) or re.search(r"load_phase0\b.*--reset", cmd)
-    if not risky or re.search(r"qirim_tilim_test\b", cmd):
-        return
-    emit({"hookSpecificOutput": {
-        "hookEventName": "PreToolUse",
-        "permissionDecision": "ask",
-        "permissionDecisionReason": (
-            f"Команда меняет или стирает данные рабочей базы Qırım Tilim ({risky.group(0)}). Там решения "
-            "редактора — ручной труд. Подтвердите, если это действительно нужно."),
-    }})
+    if risky and not only_test_db(cmd):
+        ask(f"Команда может менять или стирать данные базы ({risky.group(0)}). В рабочей базе Qırım Tilim "
+            "решения редактора — ручной труд. Подтвердите, если это действительно нужно.")
+    # Запрет правки миграций в pre-edit обходится записью через оболочку — здесь хотя бы спрашиваем.
+    if re.search(r"db[/\\]+migrations[/\\]+\d{4}_", cmd) and re.search(
+            r"(sed\s+-i|>|Set-Content|Add-Content|Out-File|Remove-Item|\brm\s|\bmv\s|Move-Item|"
+            r"git\s+(checkout|restore)|WriteAll)", cmd, re.I):
+        ask("Команда, похоже, меняет файл в db/migrations. Существующие миграции не правятся задним "
+            "числом — изменение схемы оформляется новой миграцией.")
 
 
 # ---------------------------------------------------------------- PostToolUse: после правки
 
 def run(cmd, cwd, timeout=240):
     try:
-        r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                           timeout=timeout, shell=isinstance(cmd, str))
+        r = subprocess.run(list(cmd), cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           timeout=timeout, shell=False)       # без shell: путь файла не попадает в командную строку
         return r.returncode, (r.stdout + r.stderr).strip()
     except subprocess.TimeoutExpired:
         return 0, ""                                   # не мешаем работе, если проверка зависла
@@ -115,10 +126,11 @@ def post_edit(event):
     rel = p.relative_to(REPO).as_posix()
     if rel.startswith("apps/api/") and p.suffix in {".ts", ".tsx"}:
         api = REPO / "apps" / "api"
-        code, out = run("npx tsc -p tsconfig.json --noEmit", api)
+        node = shutil.which("node") or "node"
+        code, out = run([node, "node_modules/typescript/bin/tsc", "-p", "tsconfig.json", "--noEmit"], api)
         if code:
             problems.append("typecheck apps/api:\n" + tail(out))
-        code, out = run(f'npx eslint "{p}"', api)
+        code, out = run([node, "node_modules/eslint/bin/eslint.js", "--", str(p)], api)
         if code:
             problems.append("eslint:\n" + tail(out))
     elif rel.startswith("tools/phase0/") and p.suffix == ".py":
@@ -156,6 +168,8 @@ def main():
     try:
         event = json.loads(sys.stdin.buffer.read().decode("utf-8") or "{}")
     except ValueError:
+        if mode in ("pre-edit", "pre-shell"):           # не пропускаем молча то, что не смогли проверить
+            ask("Хук Qırım Tilim не смог прочитать событие — проверка не выполнена.")
         event = {}
     {"pre-edit": pre_edit, "pre-shell": pre_shell, "post-edit": post_edit, "stop": stop}.get(mode, lambda e: None)(event)
 
