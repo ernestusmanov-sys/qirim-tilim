@@ -3,7 +3,7 @@
 Запуск: py -m pytest tools/phase0/test_candidates.py
 """
 
-from parse_krt_rus import join_clause_tails
+from parse_krt_rus import join_clause_tails, labels_ru, ru_translations
 from parse_rus_krt import detach_groups, kt_candidates
 
 
@@ -57,3 +57,39 @@ def test_example_borrows_closing_paren_set_in_plain_type():
     assert kt == "гумфульдеп тюшмек"
     kt, _ = borrow_edge_parens("яшлары бурчакъ-бурчакъ акъа (", [], [])
     assert kt == "яшлары бурчакъ-бурчакъ акъа"
+
+
+# Украинский в пометах (утечка, найденная при проверке админки; 13-stage2-plan.md, «Шаг 3»).
+I, N = "I", ""
+
+
+def test_bilingual_italic_label_keeps_only_russian():
+    assert labels_ru([("звукоподр. шуму воды / звуконаслідування шуму води, дзюрчання", I)]) == ["звукоподр. шуму воды"]
+
+
+def test_ukrainian_label_after_slash_in_plain_text_is_dropped():
+    # «вигук переляку…» — без і/ї/є/ґ, украинский его выдаёт только место после « / »
+    spans = [("межд. испуга, удивления, страдания", I), (" / ", N), ("вигук переляку, подиву, страждання", I)]
+    assert labels_ru(spans) == ["межд. испуга, удивления, страдания"]
+
+
+def test_label_made_only_of_ukrainian_is_dropped_and_parens_do_not_count():
+    assert labels_ru([("наслідування кипіння густої маси", I)]) == []
+    assert labels_ru([("і", I)]) == []
+    # « / » внутри скобок — не начало украинского: «горл/о» и т. п.
+    assert labels_ru([("перен.", I), (" (а/б) ", N), ("разг.", I)]) == ["перен.", "разг."]
+
+
+def test_translation_segment_with_ukrainian_label_gives_clean_russian():
+    spans = [("песенный рефрен / пісенний рефрен", I)]
+    labels, ru, _, _ = ru_translations(spans)
+    assert labels == ["песенный рефрен"]
+    assert all("і" not in x for x in ru + labels)
+
+
+def test_cleaning_labels_never_removes_the_translation_itself():
+    # регрессия: очищенная помета совпала с переводом и вырезала его («агъыз», значение 10)
+    spans = [("этн. орнаментальный мотив крт. войлочного ковра / орнаментальний мотив крт. повстяного килима", I)]
+    labels, ru, _, _ = ru_translations(spans)
+    assert ru == ["этн. орнаментальный мотив крт. войлочного ковра"]
+    assert labels == ["этн. орнаментальный мотив крт. войлочного ковра"]

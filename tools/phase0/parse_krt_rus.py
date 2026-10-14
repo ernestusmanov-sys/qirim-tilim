@@ -77,6 +77,33 @@ def cut_ukrainian(s):
     return ru
 
 
+def labels_ru(spans):
+    """Пометки для результата — только русская часть, в порядке labels_of, без отброшенных.
+
+    labels_of из рус.-крт. берёт любой курсив, а здесь пометы бывают двуязычными:
+    «звукоподр. шуму воды / звуконаслідування шуму води» одним курсивом или «межд. испуга… /
+    вигук переляку…» двумя курсивами через « / » в обычном тексте. Курсив после « / » (вне скобок,
+    не в жирном) — украинский, отбрасываем; « / » внутри курсива и слово с украинскими буквами
+    режем так же, как переводы (cut_ukrainian). В украинском без особых букв («вигук переляку»)
+    его выдаёт только позиция после « / ».
+
+    Только для вывода: вырезание помет из текста перевода и распознавание отсылок «см.» идут
+    по исходному labels_of, как раньше, — иначе очищенная помета, совпав с переводом, вырезала бы
+    сам перевод.
+    """
+    out, depth, ukr = [], 0, False
+    for t, k in spans:
+        if "I" in k and "B" not in k and depth == 0 and t.strip(" ,;:"):
+            lab = "" if ukr else cut_ukrainian(t).strip(" ,;:/")
+            if lab:
+                out.append(lab)
+        for ch in t:
+            depth = max(0, depth + (ch == "(") - (ch == ")"))
+            if ch == "/" and depth == 0 and "B" not in k:
+                ukr = True
+    return out
+
+
 def kt_variants(groups_text):
     """Скобка с крымскотатарскими вариантами заглавия: (диал. X, Y), (К.к. X), (X - И.Г.)."""
     g = groups_text.strip()
@@ -115,7 +142,7 @@ def join_clause_tails(pieces):
 
 def ru_translations(spans):
     """Русские переводы сегмента без примера: варианты заглавия, пояснения, сами переводы."""
-    labels = labels_of(spans)
+    labels = labels_of(spans)             # исходные — чтобы вырезать их из текста, как раньше
     raw = cut_ukrainian(plain(spans))
     variants, notes, out, depth, buf, main = [], [], [], 0, "", ""
     for ch in raw:
@@ -145,7 +172,7 @@ def ru_translations(spans):
             p = p[1:].strip(" .;:,")
         if p and re.search(r"[а-яёА-ЯЁ]", p):
             out.append(p)
-    return labels, out, variants, notes
+    return labels_ru(spans), out, variants, notes
 
 
 def borrow_edge_parens(kt, before, after):
@@ -179,7 +206,7 @@ def cut_prefix(spans, n):
 
 
 def parse_segment(seg, lemma):
-    labels = labels_of(seg)
+    labels = labels_of(seg)               # исходные — для распознавания отсылок «см.»
     bold = [(i, t) for i, (t, k) in enumerate(seg) if "B" in k and t.strip(" .,;")]
     lab = re.sub(r"\s+", " ", " ".join(labels)).strip(" .,")
     is_ref = bold and any(lab == r or lab.endswith(r) or lab.startswith(r + ".") for r in REF_LABELS)
@@ -206,15 +233,19 @@ def parse_segment(seg, lemma):
               "kt": strip_acute(expand_tilde_kt(kt_disp, lemma)),
               "kt_stress_positions": stress_positions(expand_tilde_kt(kt_disp, lemma)),
               "ru": ru}
-        if labels or ex_labels:
-            ex["labels"] = sorted(set(labels + ex_labels), key=(labels + ex_labels).index)
+        clean = labels_ru(seg) + ex_labels   # в результат — без украинской части
+        if clean:
+            ex["labels"] = sorted(set(clean), key=clean.index)
         if variants:
             ex["kt_variants"] = variants
         if notes:
             ex["notes"] = notes
         return ex
     labels, ru, variants, notes = ru_translations(seg)
-    return {"kind": "translation", "labels": labels, "ru": ru, "kt_variants": variants, "notes": notes}
+    # raw_labels — исходный курсив: по нему parse_entry решает, продолжение ли это перевода примера.
+    # Очистка помет от украинского не должна менять разбор, только сами пометы.
+    return {"kind": "translation", "labels": labels, "raw_labels": labels_of(seg), "ru": ru,
+            "kt_variants": variants, "notes": notes}
 
 
 def split_paren_senses(spans):
@@ -310,7 +341,7 @@ def parse_entry(e, ordinal, file_name):
                 sense["refs"].append({"type": r["type"], "target": r["target"]})
             elif r["kind"] == "example":
                 sense["examples"].append({k: v for k, v in r.items() if k != "kind"})
-            elif sense["examples"] and r["ru"] and not r["labels"]:
+            elif sense["examples"] and r["ru"] and not r["raw_labels"]:
                 sense["examples"][-1]["ru"] += r["ru"]   # «; ладонь» — продолжение перевода примера
             else:
                 if not sense["translations"] and not sense["examples"]:
