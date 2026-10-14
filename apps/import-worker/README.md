@@ -1,0 +1,36 @@
+# import-worker
+
+Python-сервис импорта (07-repo-infra.md). Сейчас умеет две вещи: применять миграции и загружать
+результаты Фазы 0 в зону источников `src.*`. Канонический словарь `lang.*` он не трогает — туда
+записи попадают только решением редактора.
+
+## Установка
+
+```
+py -3.14 -m venv .venv
+.venv\Scripts\python -m pip install -e ".[dev]"
+```
+
+База — переменная `DATABASE_URL` (по умолчанию значение из `infra/.env.example`:
+`postgres://qirim:qirim_dev_only@localhost:5432/qirim_tilim`). Нужен PostgreSQL ≥ 13 с
+расширением `pg_trgm` (его создаёт `0001`; на управляемых базах его может потребоваться включить
+от имени суперпользователя).
+
+## Команды
+
+```
+python -m qirim_import.migrate            # применить db/migrations по порядку (учёт в public.schema_migrations)
+python -m qirim_import.migrate --status   # что применено, что ожидает
+
+python -m qirim_import.load_phase0 --root "D:\новая темка"           # загрузить phase0/parsed в src.*
+python -m qirim_import.load_phase0 --root "D:\новая темка" --reset   # то же, очистив src.* (только разработка)
+
+python -m qirim_import.report             # сводка по источникам, статусам и замечаниям
+python -m qirim_import.report --search агъыз   # где встречается слово во всех основных редакциях
+
+python -m pytest
+```
+
+`--root` — папка владельца: архив исходников, `phase0/docx/conversion-report.json` и
+`phase0/parsed/` (результат парсеров из `tools/phase0/`). Сами исходники и результаты разбора в
+репозиторий не входят.

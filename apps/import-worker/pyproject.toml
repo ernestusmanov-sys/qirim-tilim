@@ -1,0 +1,15 @@
+[project]
+name = "qirim-import"
+version = "0.1.0"
+description = "Qırım Tilim import worker: migrations runner and loading of Phase 0 parse results into src.*"
+requires-python = ">=3.11"
+dependencies = ["psycopg[binary]>=3.2"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.5"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
