@@ -1064,6 +1064,65 @@ paths:
       responses:
         '200': { description: 'OK — { changed }' }
 
+  # Библиотека материалов (15-stage4-plan.md, шаг 3): записи источников уроков, «Культуры речи» и
+  # «Этикета», загруженные на этапе 1 (src.source_entries), — только чтение и вставка в урок.
+  /admin/library/summary:
+    get:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Item counts per material (lessons, speech_errors, speech_appendix, etiquette) and per type
+      responses:
+        '200': { description: OK }
+
+  /admin/library:
+    get:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Search library items (heading-only lesson blocks excluded)
+      parameters:
+        - { name: material, in: query, schema: { type: string, enum: [lessons, speech_errors, speech_appendix, etiquette] } }
+        - { name: type, in: query, schema: { type: string }, description: 'lesson block / etiquette section type: dialogue, poem, proverbs, pair_list…' }
+        - { name: q, in: query, schema: { type: string }, description: text search over heading and body }
+        - { name: limit, in: query, schema: { type: integer, default: 30, maximum: 100 } }
+        - { name: offset, in: query, schema: { type: integer, default: 0 } }
+      responses:
+        '200': { description: 'OK — { total, items: [{ id, material, type, title, lesson, text[], pairs[], label, used_in }] }' }
+
+  /admin/library/{id}:
+    get:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: A library item — text, KT–RU pairs, source label, lessons that already use it, block types it can be inserted as
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: OK }
+        '404': { description: Not in the library }
+
+  /admin/library/{id}/insert:
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: >
+        Insert the item into a lesson as an example, table, dialogue or reading block (author, editor, owner). The text is
+        copied into the block with source {kind: library, ref: <entry id>, label}; the library item itself never changes.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lesson_id, as]
+              properties:
+                lesson_id: { type: string, format: uuid }
+                as: { type: string, enum: [example, table, dialogue, reading] }
+                position: { type: integer, minimum: 0 }
+      responses:
+        '201': { description: 'Created — { block_id, truncated } (rows over the block limit, to add as a second block)' }
+        '400': { description: The item cannot be inserted as this block type }
+
   /admin/courses/{courseId}/publish:
     post:
       tags: [admin-content]

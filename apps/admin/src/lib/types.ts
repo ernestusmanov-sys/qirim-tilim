@@ -502,3 +502,33 @@ export interface GrammarTopic {
   updated_by: string | null;
   used_in: number;
 }
+
+// ---------------------------------------------------------------- «Библиотека» (этап 4, шаг 3)
+
+export type LibraryMaterial = "lessons" | "speech_errors" | "speech_appendix" | "etiquette";
+export type InsertAs = "example" | "table" | "dialogue" | "reading";
+
+export interface LibraryItem {
+  id: string;
+  material: LibraryMaterial;
+  type: string;
+  title: string | null;
+  lesson: number | null;
+  section: string | null;
+  location: string | null;
+  source: string;
+  file: string;
+  edition_date: string | null;
+  parse_status: string;
+  text: string[];
+  pairs: Array<{ kt: string; ru: string }>;
+  label: string;
+  wrong?: string[];
+  right?: string[];
+}
+export interface LibraryListItem extends LibraryItem { used_in: number }
+export interface LibraryDetail extends LibraryItem {
+  used_in: Array<{ id: string; title: string; status: LessonStatus }>;
+  formats: InsertAs[];
+}
+export type LibrarySummary = Record<LibraryMaterial, { label: string; total: number; types: Record<string, number> }>;

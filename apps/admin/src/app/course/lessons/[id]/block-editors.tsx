@@ -43,7 +43,7 @@ export function BlockView({ type, props, words, grammar, learner }: {
       return (
         <div className={styles.reading}>
           {str(props.title) && <b>{str(props.title)}</b>}
-          <p className={styles.kt}>{str(props.kt) || "—"}</p>
+          <p className={styles.ktText}>{str(props.kt) || "—"}</p>
           {str(props.ru) && <p className={styles.ru}>{str(props.ru)}</p>}
         </div>
       );

@@ -135,7 +135,7 @@ function Builder({ session }: { session: Session }) {
                 {BLOCKS.map((b) => (
                   <button key={b.type} type="button" className="btn btn-sm" disabled={busy} title={b.later} onClick={() => add(b.type)}>{b.label}</button>
                 ))}
-                <button type="button" className="btn btn-sm" disabled title="Библиотека материалов — следующий шаг этапа 4">Из библиотеки…</button>
+                <Link className="btn btn-sm btn-primary" href={`/library?lesson=${l.id}`}>Из библиотеки…</Link>
               </div>
               <span className="hint">Латиницы в блоках нет (решение владельца). Изображения и видео — без файла до шага «Медиа», аудио — пока без записей; упражнения — этап 5.</span>
             </div>

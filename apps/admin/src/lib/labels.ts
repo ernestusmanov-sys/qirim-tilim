@@ -176,3 +176,13 @@ export const BLOCKS: Array<{ type: BlockType; label: string; later?: string }> =
   { type: "review", label: "Повторение", later: "этап 5" },
 ];
 export const blockLabel = (t: BlockType) => BLOCKS.find((b) => b.type === t)?.label ?? t;
+
+// ---------------------------------------------------------------- «Библиотека»
+
+export const LIBRARY_TYPES: Record<string, string> = {
+  prose: "проза", poem: "стихи", dialogue: "диалог", phraseology: "фразеологизмы", proverbs: "пословицы",
+  vocabulary: "словарик", pair_list: "пары КТ–РУ", corrections: "разбор ошибок", exercise: "упражнение", text: "текст",
+  error: "ошибка → правильно", appendix: "приложение",
+};
+export const INSERT_AS: Record<string, string> = { example: "как примеры", table: "как таблицу", dialogue: "как диалог", reading: "как текст для чтения" };
+export const MATERIAL_SHORT: Record<string, string> = { lessons: "УР", speech_errors: "КР-П", speech_appendix: "КР-П", etiquette: "ЭТ" };

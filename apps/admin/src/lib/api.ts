@@ -2,7 +2,7 @@
 
 import { clearSession, currentSession, saveSession } from "./session";
 import type {
-  BatchResult, BlockType, ConflictDetail, CourseTree, GrammarTopic, LessonDetail, ConflictPage, ConflictSummary, DecisionInput, DecisionResult, DictLexeme, DictPage, DictSummary,
+  BatchResult, BlockType, InsertAs, LibraryDetail, LibraryListItem, LibrarySummary, ConflictDetail, CourseTree, GrammarTopic, LessonDetail, ConflictPage, ConflictSummary, DecisionInput, DecisionResult, DictLexeme, DictPage, DictSummary,
   EditInput, GroupCard, JournalPage, ResolveInput, SourceEntryView, SourceItem, SourceLegalInput, LexemeHit, LoginResponse,
   QueuePage, ReviewInput, SummaryRow,
 } from "./types";
@@ -180,6 +180,12 @@ export const api = {
   blockMove: (id: string, position: number) =>
     request<{ order: number }>(`/admin/lesson-blocks/${encodeURIComponent(id)}/move`, { method: "POST", body: JSON.stringify({ position }) }),
   grammar: () => request<GrammarTopic[]>("/admin/grammar"),
+  librarySummary: () => request<LibrarySummary>("/admin/library/summary"),
+  libraryList: (f: { material?: string; type?: string; q?: string; limit?: number; offset?: number }) =>
+    request<{ total: number; items: LibraryListItem[] }>(`/admin/library${qs({ ...f })}`),
+  libraryItem: (id: string) => request<LibraryDetail>(`/admin/library/${encodeURIComponent(id)}`),
+  libraryInsert: (id: string, body: { lesson_id: string; as: InsertAs; position?: number }) =>
+    request<{ block_id: string; truncated: number }>(`/admin/library/${encodeURIComponent(id)}/insert`, { method: "POST", body: JSON.stringify(body) }),
   grammarCreate: (body: { title: string; explanation_md?: string; examples?: Array<{ kt: string; ru: string }> }) =>
     request<{ id: string }>("/admin/grammar", { method: "POST", body: JSON.stringify(body) }),
   courseCreate: (kind: "sections" | "topics" | "lessons", body: Record<string, unknown>) =>
