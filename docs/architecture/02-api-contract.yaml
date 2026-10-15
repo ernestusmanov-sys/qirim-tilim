@@ -96,6 +96,8 @@ paths:
       tags: [auth]
       summary: Staff login for the admin; learner accounts are refused (owner decision, question 7)
       security: []
+      parameters:
+        - { name: x-qirim-csrf, in: header, required: true, schema: { type: string, enum: ['1'] }, description: Login sets a cookie — required against login CSRF }
       requestBody:
         required: true
         content:

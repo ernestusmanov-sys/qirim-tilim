@@ -25,7 +25,7 @@ function refreshCookie(res: request.Response) {
 }
 
 async function staffLogin(device = "web-admin") {
-  const res = await http().post("/auth/staff/login").send({ email: fx.users.editor.email, password: PASSWORD, device_id: device });
+  const res = await http().post("/auth/staff/login").set(CSRF).send({ email: fx.users.editor.email, password: PASSWORD, device_id: device });
   expect(res.status).toBe(200);
   return { res, cookie: refreshCookie(res)! };
 }
@@ -128,14 +128,31 @@ describe("обновление", () => {
     expect((await http().post("/auth/refresh").set(CSRF)).status).toBe(401);
   });
 
-  it("у сотрудника отняли роль — обновиться нельзя", async () => {
-    const { cookie } = await staffLogin("demoted");
+  it("у сотрудника отняли роль — не обновиться ни через cookie, ни через тело; вход отозван", async () => {
+    const viaCookie = await staffLogin("demoted-cookie");
+    const viaBody = await staffLogin("demoted-body");
     await db.query("UPDATE learn.users SET role = 'learner' WHERE id = $1", [fx.users.editor.id]);
     try {
-      const r = await http().post("/auth/refresh").set(CSRF).set("Cookie", cookie.header);
-      expect(r.status).toBe(401);
+      expect((await http().post("/auth/refresh").set(CSRF).set("Cookie", viaCookie.cookie.header)).status).toBe(401);
+      expect((await http().post("/auth/refresh").send({ refresh_token: viaBody.cookie.value })).status).toBe(401);
+      const reasons = (await db.query(
+        "SELECT DISTINCT revoked_reason FROM learn.refresh_tokens WHERE device_id LIKE 'demoted-%'")).rows.map((r) => r.revoked_reason);
+      expect(reasons).toEqual(["role_changed"]);
     } finally {
       await db.query("UPDATE learn.users SET role = 'editor' WHERE id = $1", [fx.users.editor.id]);
+    }
+  });
+
+  it("заблокированный аккаунт (пароль снят) не обновляется", async () => {
+    const { cookie } = await staffLogin("disabled");
+    const saved = (await db.query("SELECT password_hash FROM learn.users WHERE id = $1", [fx.users.editor.id])).rows[0].password_hash;
+    await db.query("UPDATE learn.users SET password_hash = NULL WHERE id = $1", [fx.users.editor.id]);
+    try {
+      expect((await http().post("/auth/refresh").set(CSRF).set("Cookie", cookie.header)).status).toBe(401);
+      expect((await db.query("SELECT revoked_reason FROM learn.refresh_tokens WHERE device_id = 'disabled'")).rows[0].revoked_reason)
+        .toBe("account_disabled");
+    } finally {
+      await db.query("UPDATE learn.users SET password_hash = $2 WHERE id = $1", [fx.users.editor.id, saved]);
     }
   });
 
@@ -145,6 +162,46 @@ describe("обновление", () => {
     expect(r.status).toBe(200);
     expect(r.body.refresh_token).toBeTruthy();
     expect(refreshCookie(r)).toBeNull();
+  });
+});
+
+describe("вход без защитного заголовка", () => {
+  it("403 — вход ставит cookie, чужая страница не должна уметь его вызвать", async () => {
+    const res = await http().post("/auth/staff/login").send({ email: fx.users.editor.email, password: PASSWORD });
+    expect(res.status).toBe(403);
+    expect(refreshCookie(res)).toBeNull();
+  });
+});
+
+describe("отзыв действует сразу, не через 20 минут", () => {
+  const summary = (access: string) => http().get("/admin/review/summary").set("Authorization", `Bearer ${access}`);
+
+  it("после выхода выданный access-токен больше не работает", async () => {
+    const { res, cookie } = await staffLogin("instant-logout");
+    expect((await summary(res.body.access_token)).status).toBe(200);
+    await http().post("/auth/logout").set(CSRF).set("Cookie", cookie.header);
+    expect((await summary(res.body.access_token)).status).toBe(401);
+  });
+
+  it("после обнаружения кражи access-токены этого входа не работают", async () => {
+    const { res, cookie } = await staffLogin("instant-theft");
+    await http().post("/auth/refresh").set(CSRF).set("Cookie", cookie.header);
+    await db.query("UPDATE learn.refresh_tokens SET revoked_at = now() - interval '1 minute' WHERE device_id = 'instant-theft' AND revoked_reason = 'rotated'");
+    expect((await http().post("/auth/refresh").set(CSRF).set("Cookie", cookie.header)).status).toBe(401);
+    expect((await summary(res.body.access_token)).status).toBe(401);
+  });
+
+  it("понижение роли действует на уже выданный access-токен", async () => {
+    const { res } = await staffLogin("instant-demote");
+    await db.query("UPDATE learn.users SET role = 'analyst' WHERE id = $1", [fx.users.editor.id]);
+    try {
+      const decide = await http().post(`/admin/review/groups/${fx.groups.agyz}/decision`)
+        .set("Authorization", `Bearer ${res.body.access_token}`).send({ action: "postpone" });
+      expect(decide.status).toBe(403);                 // в токене всё ещё editor, но роль берётся из базы
+      expect((await summary(res.body.access_token)).status).toBe(200);
+    } finally {
+      await db.query("UPDATE learn.users SET role = 'editor' WHERE id = $1", [fx.users.editor.id]);
+    }
   });
 });
 

@@ -14,7 +14,7 @@ let db: Client;
 const tokens: Record<string, string> = {};
 
 async function login(email: string, password = PASSWORD) {
-  return request(app.getHttpServer()).post("/auth/staff/login").send({ email, password });
+  return request(app.getHttpServer()).post("/auth/staff/login").set("x-qirim-csrf", "1").send({ email, password });
 }
 const as = (who: string) => ({ Authorization: `Bearer ${tokens[who]}` });
 const one = async (sql: string, params: unknown[] = []) => (await db.query(sql, params)).rows[0];

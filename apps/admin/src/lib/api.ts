@@ -124,7 +124,7 @@ const qs = (params: Record<string, string | number | undefined>) => {
 export async function login(email: string, password: string) {
   // credentials: include — чтобы браузер сохранил httpOnly-cookie с refresh-токеном.
   const r = await request<LoginResponse>("/auth/staff/login", {
-    method: "POST", credentials: "include", body: JSON.stringify({ email, password, device_id: deviceId() }),
+    method: "POST", credentials: "include", headers: CSRF, body: JSON.stringify({ email, password, device_id: deviceId() }),
   });
   saveSession({ token: r.access_token, expiresAt: Date.now() + r.expires_in * 1000, user: r.user });
   return r.user;

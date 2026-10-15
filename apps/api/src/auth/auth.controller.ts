@@ -58,7 +58,10 @@ export class AuthController {
   /** Вход сотрудника. Ученики в админку не входят (решение владельца: аккаунты разделены). */
   @Post("staff/login")
   @HttpCode(200)
-  async login(@Body() body: unknown, @Res({ passthrough: true }) res: Response) {
+  async login(@Body() body: unknown, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    // Вход ставит cookie — тот же заголовок защиты, что у refresh/logout: иначе чужая страница
+    // могла бы «войти» жертву в чужой аккаунт (login CSRF).
+    if (req.headers[CSRF_HEADER] !== "1") throw new ForbiddenException("Нет заголовка защиты от подделки запроса");
     const { email, password, device_id } = parse(Login, body);
     const [user] = await this.db.query<{ id: string; password_hash: string | null; role: string; display_name: string }>(
       "SELECT id, password_hash, role, display_name FROM learn.users WHERE email = $1",
@@ -70,7 +73,7 @@ export class AuthController {
     const valid = await verify(stored, password).catch(() => false);
     const ok = valid && !!user?.password_hash && (STAFF_ROLES as readonly string[]).includes(user.role);
     if (!ok) throw new UnauthorizedException("Неверный адрес или пароль");
-    const issued = await this.tokens.issueForLogin(user, device_id ?? "web-admin");
+    const issued = await this.tokens.issueForLogin(user, device_id ?? "web-admin", "staff");
     return this.respond(issued, res, true);
   }
 
@@ -87,12 +90,8 @@ export class AuthController {
     if (!token) throw new UnauthorizedException("Сессия истекла — войдите заново");
     // При ошибке cookie не стираем: проигравшая гонку вкладка стёрла бы свежую cookie соседней.
     // Недействительная cookie безвредна — следующий вход её заменит.
+    // Проверки входа (роль сотрудника, аккаунт не заблокирован) rotate повторяет сам — по любому каналу.
     const issued = await this.tokens.rotate(token);
-    // Сотрудник, у которого отняли роль, обновиться не сможет.
-    if (fromCookie && !(STAFF_ROLES as readonly string[]).includes(issued.user.role)) {
-      await this.tokens.revoke(issued.refresh_token);
-      throw new UnauthorizedException("Сессия истекла — войдите заново");
-    }
     return this.respond(issued, res, !!fromCookie);
   }
 
