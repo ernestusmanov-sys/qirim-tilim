@@ -1,5 +1,5 @@
 import type {
-  ConflictRule, GroupStatus, JournalAction, LessonStatus, LexemeKind, LexemeStatus, Resolution, RightsStatus, SourceCode, SourceRole, StaffRole, Tier,
+  BlockType, ConflictRule, GroupStatus, JournalAction, LessonStatus, LexemeKind, LexemeStatus, Resolution, RightsStatus, SourceCode, SourceRole, StaffRole, Tier,
 } from "./types";
 
 /** Уровни очереди (13-stage2-plan.md). В API — латиница, на экране — буквы из плана. */
@@ -157,3 +157,22 @@ export const LESSON_STATUSES: Record<LessonStatus, { label: string; pill: string
   in_review: { label: "На проверке", pill: "st-needs_review" },
   reviewed: { label: "Проверено", pill: "st-verified" },
 };
+
+// ---------------------------------------------------------------- «Конструктор урока»
+
+export const BLOCKS: Array<{ type: BlockType; label: string; later?: string }> = [
+  { type: "text", label: "Текст" },
+  { type: "rule", label: "Правило" },
+  { type: "word_card", label: "Карточка слова" },
+  { type: "example", label: "Примеры" },
+  { type: "table", label: "Таблица" },
+  { type: "dialogue", label: "Диалог" },
+  { type: "reading", label: "Чтение" },
+  { type: "image", label: "Изображение", later: "файл — на шаге «Медиа»" },
+  { type: "video", label: "Видео", later: "файл — на шаге «Медиа»" },
+  { type: "audio", label: "Аудио", later: "записей пока нет (решение владельца)" },
+  { type: "exercise", label: "Упражнение", later: "конструктор упражнений — этап 5" },
+  { type: "test", label: "Тест", later: "этап 5" },
+  { type: "review", label: "Повторение", later: "этап 5" },
+];
+export const blockLabel = (t: BlockType) => BLOCKS.find((b) => b.type === t)?.label ?? t;

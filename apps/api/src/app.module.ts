@@ -7,6 +7,9 @@ import { TokensService } from "./auth/tokens.service";
 import { DbModule } from "./db/db.module";
 import { HealthController } from "./health.controller";
 import { JournalController } from "./journal/journal.controller";
+import { GrammarService } from "./lessons/grammar.service";
+import { LessonsController } from "./lessons/lessons.controller";
+import { LessonsService } from "./lessons/lessons.service";
 import { JournalService } from "./journal/journal.service";
 import { ConflictsController } from "./conflicts/conflicts.controller";
 import { CourseController } from "./course/course.controller";
@@ -26,7 +29,7 @@ const keys = loadKeys();
     DbModule,
     JwtModule.register({ privateKey: keys.privateKey, publicKey: keys.publicKey, signOptions: { algorithm: "RS256" } }),
   ],
-  controllers: [HealthController, AuthController, ReviewController, DictionaryController, ConflictsController, SourcesController, JournalController, CourseController],
-  providers: [AuthGuard, ReviewService, TokensService, DictionaryService, ConflictsService, SourcesService, JournalService, CourseService],
+  controllers: [HealthController, AuthController, ReviewController, DictionaryController, ConflictsController, SourcesController, JournalController, CourseController, LessonsController],
+  providers: [AuthGuard, ReviewService, TokensService, DictionaryService, ConflictsService, SourcesService, JournalService, CourseService, LessonsService, GrammarService],
 })
 export class AppModule {}

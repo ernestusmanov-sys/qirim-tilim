@@ -2,7 +2,7 @@
 
 import { clearSession, currentSession, saveSession } from "./session";
 import type {
-  BatchResult, ConflictDetail, CourseTree, ConflictPage, ConflictSummary, DecisionInput, DecisionResult, DictLexeme, DictPage, DictSummary,
+  BatchResult, BlockType, ConflictDetail, CourseTree, GrammarTopic, LessonDetail, ConflictPage, ConflictSummary, DecisionInput, DecisionResult, DictLexeme, DictPage, DictSummary,
   EditInput, GroupCard, JournalPage, ResolveInput, SourceEntryView, SourceItem, SourceLegalInput, LexemeHit, LoginResponse,
   QueuePage, ReviewInput, SummaryRow,
 } from "./types";
@@ -171,6 +171,17 @@ export const api = {
   dictEdit: (id: string, body: EditInput) =>
     request<{ changed: number; status: string }>(`/admin/dictionary/lexemes/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
   course: () => request<CourseTree>("/admin/course"),
+  lesson: (id: string) => request<LessonDetail>(`/admin/lessons/${encodeURIComponent(id)}`),
+  blockAdd: (lessonId: string, body: { block_type: BlockType; props?: unknown; position?: number }) =>
+    request<{ id: string }>(`/admin/lessons/${encodeURIComponent(lessonId)}/blocks`, { method: "POST", body: JSON.stringify(body) }),
+  blockPatch: (id: string, props: unknown) =>
+    request<{ changed: number }>(`/admin/lesson-blocks/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ props }) }),
+  blockDelete: (id: string) => request<{ deleted: boolean }>(`/admin/lesson-blocks/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  blockMove: (id: string, position: number) =>
+    request<{ order: number }>(`/admin/lesson-blocks/${encodeURIComponent(id)}/move`, { method: "POST", body: JSON.stringify({ position }) }),
+  grammar: () => request<GrammarTopic[]>("/admin/grammar"),
+  grammarCreate: (body: { title: string; explanation_md?: string; examples?: Array<{ kt: string; ru: string }> }) =>
+    request<{ id: string }>("/admin/grammar", { method: "POST", body: JSON.stringify(body) }),
   courseCreate: (kind: "sections" | "topics" | "lessons", body: Record<string, unknown>) =>
     request<{ id: string }>(`/admin/course/${kind}`, { method: "POST", body: JSON.stringify(body) }),
   coursePatch: (kind: "sections" | "topics" | "lessons", id: string, body: Record<string, unknown>) =>

@@ -443,3 +443,62 @@ export interface CourseTopic { id: string; title: string; goal: string | null; o
 export interface CourseSection { id: string; title: string; order: number; topics: CourseTopic[] }
 export interface CourseLevel { id: string; code: string; title: string | null; order: number; sections: CourseSection[] }
 export interface CourseTree { id: string; title: string; description: string | null; levels: CourseLevel[] }
+
+// ---------------------------------------------------------------- «Конструктор урока» (этап 4, шаг 2)
+
+export type BlockType =
+  | "text" | "rule" | "word_card" | "example" | "table" | "dialogue" | "reading"
+  | "image" | "audio" | "video" | "exercise" | "test" | "review";
+
+export interface SourceRef { kind: "library" | "source_entry"; ref: string; label: string }
+
+export interface LessonBlock {
+  id: string;
+  block_type: BlockType;
+  order: number;
+  schema_version: number;
+  props: Record<string, unknown>;
+  updated_at: string;
+  problems: string[];
+  has_kt: boolean;
+}
+
+export interface LessonWord {
+  id: string;
+  lemma: string;
+  homonym_index: number | null;
+  review_status: LexemeStatus;
+  lexeme_kind: string;
+  senses: Array<{ id: string; sense_order: number; labels: string[] | null; translations: string[] }>;
+  skeleton_location: string | null;
+}
+
+export interface LessonDetail {
+  id: string;
+  title: string;
+  goal: string | null;
+  status: LessonStatus;
+  is_hidden: boolean;
+  updated_at: string;
+  topic_id: string;
+  topic: string;
+  section: string;
+  level: string;
+  created_by: string | null;
+  updated_by: string | null;
+  blocks: LessonBlock[];
+  words: LessonWord[];
+  grammar: Array<{ id: string; title: string }>;
+  checks: Array<{ kind: "incomplete" | "unapproved_word" | "broken" | "empty"; text: string; block_id?: string }>;
+}
+
+export interface GrammarTopic {
+  id: string;
+  title: string;
+  explanation_md: string | null;
+  examples: Array<{ kt: string; ru: string }>;
+  order: number | null;
+  updated_at: string;
+  updated_by: string | null;
+  used_in: number;
+}

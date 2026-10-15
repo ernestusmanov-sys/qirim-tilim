@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { Shell } from "@/components/shell";
@@ -230,7 +231,7 @@ function TopicPanel({ topic, path, tree, canWrite, busy, run, openForm }: {
             onSubmit: (v) => api.courseCreate("lessons", { topic_id: topic.id, title: v.title, goal: v.goal || null }) })}>+ Урок в тему</button>
         </div>
       )}
-      <p className="hint">Блоки урока — в конструкторе урока (следующий шаг этапа 4). Скрытый урок не войдёт в релиз; история правок сохраняется.</p>
+      <p className="hint">Нажмите на название урока, чтобы открыть конструктор. Скрытый урок не войдёт в релиз; история правок сохраняется.</p>
     </section>
   );
 }
@@ -240,7 +241,7 @@ function LessonRow({ ls }: { ls: CourseLesson }) {
   return (
     <span className={styles.lesson}>
       <span className={styles.lessonTitle}>
-        <b>{ls.title}</b>{" "}
+        <Link href={`/course/lessons/${ls.id}`} className={styles.lessonLink}><b>{ls.title}</b></Link>{" "}
         {ls.is_hidden ? <span className={`pill ${styles.hidden}`}>Скрыт</span> : <span className={`pill ${st.pill}`}>{st.label}</span>}
       </span>
       <span className="hint">

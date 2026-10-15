@@ -779,16 +779,6 @@ paths:
         '404': { description: Not found }
 
   # --------------------------------------------------------- admin: content
-  /admin/lessons/{lessonId}/blocks:
-    put:
-      tags: [admin-content]
-      security: [{ bearerAuth: [] }]
-      summary: Replace the ordered block list for a lesson (lesson builder save)
-      parameters:
-        - { name: lessonId, in: path, required: true, schema: { type: string, format: uuid } }
-      responses:
-        '200': { description: OK }
-
   /admin/exercises:
     post:
       tags: [admin-content]
@@ -962,6 +952,117 @@ paths:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
         '201': { description: 'Created — { id, blocks }' }
+
+  # Конструктор урока (15-stage4-plan.md, шаг 2). Схема props — своя у каждого типа блока
+  # (apps/api/src/lessons/blocks.ts), schema_version = 1; карточка слова хранит только ссылку на слово.
+  /admin/lessons/{id}:
+    get:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: >
+        Lesson with its blocks (each with schema problems), the words its word cards point to (from the dictionary,
+        not copied), referenced grammar topics, and checks — incomplete blocks, unapproved words, broken links.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: OK }
+        '404': { description: Not found }
+
+  /admin/lessons/{id}/blocks:
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: >
+        Add a block (author, editor, owner). Without props — an empty block the author fills in; with props — validated
+        against the type's schema (word card: an existing lexeme and its sense; rule: an existing grammar topic).
+        Any block change sends a lesson in review or reviewed back to draft.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [block_type]
+              properties:
+                block_type: { type: string, enum: [text, rule, word_card, example, table, dialogue, reading, image, audio, video, exercise, test, review] }
+                props: { type: object }
+                position: { type: integer, minimum: 0 }
+      responses:
+        '201': { description: 'Created — { id }' }
+        '400': { description: 'Props do not match the type schema (message in Russian, issues[])' }
+
+  /admin/lesson-blocks/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Replace a block's props (validated against its type schema)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [props], properties: { props: { type: object } } } } }
+      responses:
+        '200': { description: 'OK — { changed }' }
+        '400': { description: Props do not match the type schema }
+    delete:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Delete a block; the rest are renumbered
+      responses:
+        '200': { description: Deleted }
+
+  /admin/lesson-blocks/{id}/move:
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Move a block to a 0-based position within its lesson
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [position], properties: { position: { type: integer, minimum: 0 } } } } }
+      responses:
+        '200': { description: 'OK — { order }' }
+
+  /admin/grammar:
+    get:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Grammar reference topics (title, explanation, examples) with how many rule blocks use each
+      responses:
+        '200': { description: OK }
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Add a grammar topic
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title: { type: string, maxLength: 200 }
+                explanation_md: { type: string }
+                examples: { type: array, items: { type: object, properties: { kt: { type: string }, ru: { type: string } } } }
+      responses:
+        '201': { description: 'Created — { id }' }
+
+  /admin/grammar/{id}:
+    patch:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Replace a grammar topic's title, explanation and examples
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [title], properties: { title: { type: string }, explanation_md: { type: string }, examples: { type: array, items: { type: object } } } } } }
+      responses:
+        '200': { description: 'OK — { changed }' }
 
   /admin/courses/{courseId}/publish:
     post:
