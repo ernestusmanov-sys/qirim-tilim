@@ -2,7 +2,7 @@
 
 import { clearSession, currentSession, saveSession } from "./session";
 import type {
-  BatchResult, BlockType, InsertAs, LibraryDetail, LibraryListItem, LibrarySummary, ConflictDetail, CourseTree, GrammarTopic, LessonDetail, ConflictPage, ConflictSummary, DecisionInput, DecisionResult, DictLexeme, DictPage, DictSummary,
+  BatchResult, BlockType, ReleaseItem, ReleasePreview, InsertAs, LibraryDetail, LibraryListItem, LibrarySummary, ConflictDetail, CourseTree, GrammarTopic, LessonDetail, ConflictPage, ConflictSummary, DecisionInput, DecisionResult, DictLexeme, DictPage, DictSummary,
   EditInput, GroupCard, JournalPage, ResolveInput, SourceEntryView, SourceItem, SourceLegalInput, LexemeHit, LoginResponse,
   QueuePage, ReviewInput, SummaryRow,
 } from "./types";
@@ -180,6 +180,12 @@ export const api = {
   blockMove: (id: string, position: number) =>
     request<{ order: number }>(`/admin/lesson-blocks/${encodeURIComponent(id)}/move`, { method: "POST", body: JSON.stringify({ position }) }),
   grammar: () => request<GrammarTopic[]>("/admin/grammar"),
+  lessonAction: (id: string, action: "submit" | "approve" | "return", note?: string | null) =>
+    request<{ status: string }>(`/admin/lessons/${encodeURIComponent(id)}/${action}`, { method: "POST", body: JSON.stringify({ note: note ?? null }) }),
+  releasePreview: () => request<ReleasePreview>("/admin/releases/preview"),
+  releases: () => request<ReleaseItem[]>("/admin/releases"),
+  releasePublish: (note: string | null) =>
+    request<{ version: number; lessons: number }>("/admin/releases", { method: "POST", body: JSON.stringify({ note }) }),
   librarySummary: () => request<LibrarySummary>("/admin/library/summary"),
   libraryList: (f: { material?: string; type?: string; q?: string; limit?: number; offset?: number }) =>
     request<{ total: number; items: LibraryListItem[] }>(`/admin/library${qs({ ...f })}`),

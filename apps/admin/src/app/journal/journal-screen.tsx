@@ -124,6 +124,8 @@ function noteText(i: JournalItem) {
 
 function Target({ i, onLexeme }: { i: JournalItem; onLexeme: (id: string) => void }) {
   if (i.kind === "source") return <Link href="/sources">{i.target}</Link>;
+  if (i.kind === "lesson" && i.extra.lesson_id) return <Link href={`/course/lessons/${i.extra.lesson_id}`}>{i.target}</Link>;
+  if (i.kind === "release") return <Link href="/publish">{i.target}</Link>;
   if (!i.lexeme_id) return <>{i.target ?? "—"}</>;
   return (
     <span className={styles.target}>

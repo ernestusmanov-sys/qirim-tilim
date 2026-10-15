@@ -3,6 +3,7 @@ import { z } from "zod";
 /** «Журнал решений» — этап 3, шаг 4. */
 export const JOURNAL_ACTIONS = [
   "created", "merged", "postponed", "rejected", "verified", "returned", "approved", "edited", "conflict", "source",
+  "lesson_submitted", "lesson_reviewed", "lesson_returned", "release_published",
 ] as const;
 
 export const JournalQuery = z.object({

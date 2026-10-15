@@ -1,8 +1,14 @@
-import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { PoolClient } from "pg";
 import { Actor } from "../auth/auth.guard";
 import { DbService } from "../db/db.service";
 import { BlockType, EMPTY_PROPS, hasKtText, parseProps, SCHEMA_VERSION } from "./blocks";
+
+const WRITE = ["owner", "editor", "author"];
+const REVIEW = ["owner", "reviewer"];
+/** Что не пускает на проверку (неутверждённое слово не мешает проверке — только релизу). */
+const BLOCKS_SUBMIT = ["incomplete", "broken", "empty"];
+const STATUS_RU: Record<string, string> = { draft: "черновик", in_review: "на проверке", reviewed: "проверено" };
 
 interface BlockRow { id: string; lesson_id: string; block_type: BlockType; order: number; props: Record<string, unknown> }
 
@@ -15,8 +21,8 @@ interface BlockRow { id: string; lesson_id: string; block_type: BlockType; order
 export class LessonsService {
   constructor(@Inject(DbService) private readonly db: DbService) {}
 
-  async get(id: string) {
-    const [lesson] = await this.db.query(
+  async get(id: string, actor?: Actor) {
+    const [lesson] = await this.db.query<{ status: string; title: string; [key: string]: unknown }>(
       `SELECT ls.id, ls.title, ls.goal, ls.status, ls.is_hidden, ls.updated_at, ls.topic_id,
               t.title AS topic, s.title AS section, l.code AS level,
               cu.display_name AS created_by, uu.display_name AS updated_by
@@ -39,7 +45,63 @@ export class LessonsService {
       const r = parseProps(b.block_type, b.props);
       return { ...b, problems: r.ok ? [] : [...new Set(r.errors)], has_kt: hasKtText(b.block_type) };
     });
-    return { ...lesson, blocks: withProblems, words, grammar, checks: this.checks(withProblems, words) };
+    const checks = this.checks(withProblems, words);
+    const reviews = await this.db.query(
+      `SELECT r.id, r.action, r.note, r.created_at, u.display_name AS by FROM content.lesson_reviews r
+       JOIN learn.users u ON u.id = r.actor_id WHERE r.lesson_id = $1 ORDER BY r.created_at`, [id]);
+    const editors = (await this.db.query<{ id: string }>("SELECT content.lesson_editors($1) AS id", [id])).map((r) => r.id);
+    const blocking = checks.filter((c) => BLOCKS_SUBMIT.includes(c.kind));
+    const can = actor ? {
+      submit: WRITE.includes(actor.role) && lesson.status === "draft" && blocking.length === 0,
+      approve: REVIEW.includes(actor.role) && lesson.status === "in_review" && !editors.includes(actor.id),
+      return: REVIEW.includes(actor.role) && ["in_review", "reviewed"].includes(lesson.status),
+      own_edit: editors.includes(actor.id),
+    } : undefined;
+    return { ...lesson, blocks: withProblems, words, grammar, checks, reviews, can };
+  }
+
+  // ------------------------------------------------------------------ проверка урока (шаг 4)
+
+  /** На проверку — автор, редактор, владелец; незаполненные блоки и битые ссылки не пускают. */
+  async submit(id: string, note: string | null, actor: Actor) {
+    if (!WRITE.includes(actor.role)) throw new ForbiddenException("Отправляет на проверку автор, редактор или владелец");
+    const l = await this.get(id);
+    if (l.status !== "draft") throw new ConflictException("Урок уже на проверке или проверен");
+    const blocking = l.checks.filter((c) => BLOCKS_SUBMIT.includes(c.kind));
+    if (blocking.length) throw new ConflictException(blocking[0].text);
+    return this.setStatus(id, "draft", "in_review", "submit", note, actor);
+  }
+
+  /** «Проверено» — проверяющий или владелец, не правивший урок (четыре глаза; барьер 0017). */
+  async approve(id: string, note: string | null, actor: Actor) {
+    if (!REVIEW.includes(actor.role)) throw new ForbiddenException("Урок проверяет проверяющий или владелец");
+    const editors = (await this.db.query<{ id: string }>("SELECT content.lesson_editors($1) AS id", [id])).map((r) => r.id);
+    if (editors.includes(actor.id)) throw new ForbiddenException("Этот урок составляли вы — проверить его должен другой человек");
+    return this.setStatus(id, "in_review", "reviewed", "approve", note, actor);
+  }
+
+  /** Вернуть автору — с комментарием; проверенный урок тоже можно вернуть. */
+  async sendBack(id: string, note: string, actor: Actor) {
+    if (!REVIEW.includes(actor.role)) throw new ForbiddenException("Возвращает проверяющий или владелец");
+    return this.setStatus(id, ["in_review", "reviewed"], "draft", "return", note, actor);
+  }
+
+  private async setStatus(id: string, from: string | string[], to: string, action: string, note: string | null, actor: Actor) {
+    return this.db.tx(actor.id, async (c) => {
+      const { rows: [l] } = await c.query<{ status: string; title: string }>(
+        "SELECT status, title FROM content.lessons WHERE id = $1 FOR UPDATE", [id]);
+      if (!l) throw new NotFoundException("Урок не найден");
+      const allowed = Array.isArray(from) ? from : [from];
+      if (!allowed.includes(l.status)) throw new ConflictException(`Урок «${l.title}» сейчас в статусе «${STATUS_RU[l.status] ?? l.status}»`);
+      await c.query("UPDATE content.lessons SET status = $2 WHERE id = $1", [id, to]);
+      await this.revision(c, "content.lessons", id, { status: l.status }, { status: to }, actor);
+      await c.query("INSERT INTO content.lesson_reviews(lesson_id, action, note, actor_id) VALUES ($1, $2, $3, $4)",
+        [id, action, note, actor.id]);
+      await c.query(
+        `INSERT INTO ops.admin_audit(actor_id, action, target_table, target_id, detail) VALUES ($1, $2, 'content.lessons', $3, $4)`,
+        [actor.id, `lesson.${action}`, id, JSON.stringify({ title: l.title, from: l.status, to })]);
+      return { status: to };
+    });
   }
 
   /** Что мешает отдать урок на проверку и в релиз — список для автора (шаг 4 запретит по нему). */

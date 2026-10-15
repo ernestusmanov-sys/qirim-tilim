@@ -17,6 +17,7 @@ const NAV = [
   { href: "/journal", label: "Журнал решений", ready: true },
   { href: "/course", label: "Курс", ready: true },
   { href: "/library", label: "Библиотека", ready: true },
+  { href: "/publish", label: "Публикация", ready: true },
 ];
 
 /**

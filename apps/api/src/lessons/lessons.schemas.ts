@@ -17,4 +17,7 @@ export const GrammarIn = z.object({
   examples: z.array(z.object({ kt: z.string().trim().min(1).max(2000), ru: z.string().trim().max(4000).default("") })).max(40).default([]),
 });
 
+export const NoteIn = z.object({ note: z.string().trim().max(2000).nullish().transform((v) => v || null) });
+export const ReturnIn = z.object({ note: z.string().trim().min(1, "Напишите, что исправить").max(2000) });
+
 export type GrammarInput = z.infer<typeof GrammarIn>;

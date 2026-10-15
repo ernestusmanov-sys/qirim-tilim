@@ -1123,15 +1123,87 @@ paths:
         '201': { description: 'Created — { block_id, truncated } (rows over the block limit, to add as a second block)' }
         '400': { description: The item cannot be inserted as this block type }
 
-  /admin/courses/{courseId}/publish:
+  # Проверка урока и публикация (15-stage4-plan.md, шаг 4). Барьер 0017: «проверено» у урока ставит только
+  # проверяющий или владелец, не правивший содержимое урока; релиз публикует только владелец, он неизменяем.
+  /admin/lessons/{id}/submit:
     post:
       tags: [admin-content]
       security: [{ bearerAuth: [] }]
-      summary: Resolve the current draft content tree into an immutable release snapshot
+      summary: Send a draft lesson for review (author, editor, owner); incomplete blocks, broken links or an empty lesson refuse it
       parameters:
-        - { name: courseId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        content: { application/json: { schema: { type: object, properties: { note: { type: string, nullable: true } } } } }
       responses:
-        '201': { description: Release created }
+        '200': { description: 'OK — { status: in_review }' }
+        '409': { description: 'Not a draft, or a blocking check' }
+
+  /admin/lessons/{id}/approve:
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Mark a lesson in review as reviewed (reviewer, owner — not someone who edited its content)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        content: { application/json: { schema: { type: object, properties: { note: { type: string, nullable: true } } } } }
+      responses:
+        '200': { description: 'OK — { status: reviewed }' }
+        '403': { description: 'Wrong role, or four-eyes (you edited this lesson)' }
+        '409': { description: Not in review }
+
+  /admin/lessons/{id}/return:
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Send a lesson in review or reviewed back to draft with a required note (reviewer, owner)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [note], properties: { note: { type: string, minLength: 1 } } } } }
+      responses:
+        '200': { description: 'OK — { status: draft }' }
+
+  /admin/releases:
+    get:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Published releases, newest first (version, note, summary, who and when)
+      responses:
+        '200': { description: OK }
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: >
+        Publish the next release (owner only): an immutable snapshot of reviewed, non-hidden lessons whose words are all
+        approved and blocks complete; word cards and grammar topics resolved inside the snapshot; media without a file and
+        exercise placeholders left out. Refused when nothing changed since the previous release.
+      requestBody:
+        content: { application/json: { schema: { type: object, properties: { note: { type: string, nullable: true } } } } }
+      responses:
+        '201': { description: 'Created — { version, published_at, lessons, held, added, changed, removed }' }
+        '403': { description: Only the owner publishes }
+        '409': { description: 'Nothing to include, or nothing changed' }
+
+  /admin/releases/preview:
+    get:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: What the next release would contain — each lesson included / held (with reasons) / skipped, and the diff with the previous release
+      responses:
+        '200': { description: OK }
+
+  /admin/releases/{version}:
+    get:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: A published release with its full snapshot
+      parameters:
+        - { name: version, in: path, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: OK }
+        '404': { description: No such release }
 
   # ---------------------------------------------------------- analytics
   /admin/analytics/lesson-completion:

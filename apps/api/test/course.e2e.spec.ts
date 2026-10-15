@@ -4,7 +4,7 @@ import { Test } from "@nestjs/testing";
 import { Client } from "pg";
 import request from "supertest";
 import { migrate } from "../scripts/migrate";
-import { Fixture, PASSWORD, seed, TEST_API_URL, TEST_URL } from "./fixtures";
+import { Fixture, markLessonReviewed, PASSWORD, seed, TEST_API_URL, TEST_URL } from "./fixtures";
 
 process.env.DATABASE_URL = TEST_URL;
 process.env.API_DATABASE_URL = TEST_API_URL;
@@ -109,7 +109,7 @@ describe("перемещение", () => {
 
 describe("правка, копия, скрытие, удаление", () => {
   it("правка названия проверенного урока возвращает его в черновик; скрытие — нет", async () => {
-    await db.query("UPDATE content.lessons SET status = 'reviewed' WHERE id = $1", [ids["Приветствие"]]);
+    await markLessonReviewed(db, ids["Приветствие"]);
     expect((await patch("author", `/lessons/${ids["Приветствие"]}`, { is_hidden: true })).body).toEqual({ changed: 1 });
     expect((await db.query("SELECT status, is_hidden FROM content.lessons WHERE id = $1", [ids["Приветствие"]])).rows[0])
       .toEqual({ status: "reviewed", is_hidden: true });

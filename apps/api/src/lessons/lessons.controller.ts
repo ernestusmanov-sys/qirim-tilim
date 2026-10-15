@@ -5,7 +5,7 @@ import { CONTENT_WRITE, REVIEW_READ } from "../auth/roles";
 import { parse } from "../validation";
 import { BlockType } from "./blocks";
 import { GrammarService } from "./grammar.service";
-import { AddBlockIn, GrammarIn, MoveBlockIn, PatchBlockIn } from "./lessons.schemas";
+import { AddBlockIn, GrammarIn, MoveBlockIn, NoteIn, PatchBlockIn, ReturnIn } from "./lessons.schemas";
 import { LessonsService } from "./lessons.service";
 
 type AuthedRequest = Request & { actor: Actor };
@@ -22,8 +22,30 @@ export class LessonsController {
 
   @Get("lessons/:id")
   @Roles(...REVIEW_READ)
-  get(@Param("id", Id) id: string) {
-    return this.lessons.get(id);
+  get(@Param("id", Id) id: string, @Req() req: AuthedRequest) {
+    return this.lessons.get(id, req.actor);
+  }
+
+  // ---------------------------------------------------------------- проверка урока (шаг 4)
+  @Post("lessons/:id/submit")
+  @Roles(...CONTENT_WRITE)
+  @HttpCode(200)
+  submit(@Param("id", Id) id: string, @Body() body: unknown, @Req() req: AuthedRequest) {
+    return this.lessons.submit(id, parse(NoteIn, body ?? {}).note ?? null, req.actor);
+  }
+
+  @Post("lessons/:id/approve")
+  @Roles("owner", "reviewer")
+  @HttpCode(200)
+  approve(@Param("id", Id) id: string, @Body() body: unknown, @Req() req: AuthedRequest) {
+    return this.lessons.approve(id, parse(NoteIn, body ?? {}).note ?? null, req.actor);
+  }
+
+  @Post("lessons/:id/return")
+  @Roles("owner", "reviewer")
+  @HttpCode(200)
+  sendBack(@Param("id", Id) id: string, @Body() body: unknown, @Req() req: AuthedRequest) {
+    return this.lessons.sendBack(id, parse(ReturnIn, body).note, req.actor);
   }
 
   @Post("lessons/:id/blocks")

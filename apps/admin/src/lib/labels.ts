@@ -145,6 +145,7 @@ export const JOURNAL_ACTIONS: Record<JournalAction, string> = {
   created: "Создано", merged: "Объединено", postponed: "Отложено", rejected: "Отклонено",
   verified: "Проверено", returned: "Возвращено", approved: "Утверждено", edited: "Правка",
   conflict: "Расхождение", source: "Сведения об источнике",
+  lesson_submitted: "Урок на проверку", lesson_reviewed: "Урок проверен", lesson_returned: "Урок возвращён", release_published: "Релиз опубликован",
 };
 export const PERIODS: Array<{ code: string; label: string }> = [
   { code: "today", label: "За сегодня" }, { code: "week", label: "За неделю" }, { code: "month", label: "За месяц" }, { code: "all", label: "За всё время" },

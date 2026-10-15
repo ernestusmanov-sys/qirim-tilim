@@ -28,7 +28,16 @@ const FEED = `
   UNION ALL
   SELECT r.changed_at, r.actor_id, 'source', 'source', NULL, s.title, NULL, jsonb_build_object('fields', r.new_value, 'source_id', s.id)
   FROM ops.revisions r JOIN src.sources s ON s.id = r.entity_id
-  WHERE r.entity_table = 'src.sources'`;
+  WHERE r.entity_table = 'src.sources'
+  UNION ALL
+  SELECT lr.created_at, lr.actor_id, 'lesson',
+         CASE lr.action WHEN 'submit' THEN 'lesson_submitted' WHEN 'approve' THEN 'lesson_reviewed' ELSE 'lesson_returned' END,
+         NULL, ls.title, lr.note, jsonb_build_object('lesson_id', ls.id)
+  FROM content.lesson_reviews lr JOIN content.lessons ls ON ls.id = lr.lesson_id
+  UNION ALL
+  SELECT rl.published_at, rl.published_by, 'release', 'release_published', NULL, 'Релиз ' || rl.version, rl.note,
+         jsonb_build_object('version', rl.version) || rl.summary
+  FROM content.releases rl`;
 
 const PERIODS: Record<string, string> = { today: "1 day", week: "7 days", month: "1 month" };
 

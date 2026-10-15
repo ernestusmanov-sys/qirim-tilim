@@ -4,7 +4,7 @@ import { Test } from "@nestjs/testing";
 import { Client } from "pg";
 import request from "supertest";
 import { migrate } from "../scripts/migrate";
-import { Fixture, PASSWORD, seed, TEST_API_URL, TEST_URL } from "./fixtures";
+import { Fixture, markLessonReviewed, PASSWORD, seed, TEST_API_URL, TEST_URL } from "./fixtures";
 
 process.env.DATABASE_URL = TEST_URL;
 process.env.API_DATABASE_URL = TEST_API_URL;
@@ -108,7 +108,7 @@ describe("блоки урока", () => {
   });
 
   it("правка блока проверенного урока — снова черновик; без изменений — ничего", async () => {
-    await db.query("UPDATE content.lessons SET status = 'reviewed' WHERE id = $1", [ids.lesson]);
+    await markLessonReviewed(db, ids.lesson);
     expect((await patchBlock(ids.text, { ru: "Приветствие — мераба («здравствуй»)." })).body).toEqual({ changed: 0 });
     expect((await lesson()).status).toBe("reviewed");
     await patchBlock(ids.text, { ru: "Приветствие — мераба («здравствуй»), вежливо — мерабанъыз." });
@@ -137,6 +137,6 @@ describe("справочник грамматики и блок «правило
     const list = (await http().get("/admin/grammar").set(as("author"))).body;
     expect(list[0]).toMatchObject({ title: "Вежливое обращение на «вы»", used_in: 1 });
     expect((await http().patch(`/admin/grammar/${g.body.id}`).set(as("author")).send({ title: "Обращение на «вы»", explanation_md: "", examples: [] })).body)
-      .toEqual({ changed: 1 });
+      .toMatchObject({ changed: 1 });
   });
 });

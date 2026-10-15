@@ -42,7 +42,20 @@ export class GrammarService {
         `UPDATE content.grammar_topics SET title = $2, explanation_md = $3, examples = $4, updated_by = $5, updated_at = now() WHERE id = $1`,
         [id, input.title, input.explanation_md, JSON.stringify(input.examples), actor.id]);
       await this.revision(c, id, old, next, actor);
-      return { changed: 1 };
+      // Статья — часть урока: уроки со ссылкой на неё проверяют заново (как при правке блока).
+      const { rows } = await c.query<{ id: string; old: string }>(
+        `UPDATE content.lessons x SET status = 'draft', updated_at = now() FROM content.lessons o
+         WHERE o.id = x.id AND x.status <> 'draft' AND x.id IN (
+           SELECT lesson_id FROM content.lesson_blocks WHERE block_type = 'rule' AND props->>'grammar_topic_id' = $1)
+         RETURNING x.id, o.status AS old`, [id]);
+      for (const r of rows) {
+        await c.query(
+          `INSERT INTO ops.revisions(entity_table, entity_id, version, actor_type, actor_id, old_value, new_value)
+           SELECT 'content.lessons', $1, coalesce(max(version), 0) + 1, 'human', $2, $3, $4 FROM ops.revisions
+           WHERE entity_table = 'content.lessons' AND entity_id = $1`,
+          [r.id, actor.id, JSON.stringify({ status: r.old }), JSON.stringify({ status: "draft" })]);
+      }
+      return { changed: 1, lessons_back_to_draft: rows.length };
     });
   }
 

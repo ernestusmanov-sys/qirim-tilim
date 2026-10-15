@@ -163,8 +163,10 @@ function Builder({ session }: { session: Session }) {
                 {l.checks.map((c, i) => <li key={i}><span className={styles.bad}>!</span>{c.text}</li>)}
               </ul>
             )}
-            <span className="hint">Отправка на проверку и публикация — следующие шаги этапа 4.</span>
+            <span className="hint">Неутверждённое слово не мешает проверке — только релизу. Публикует владелец в разделе «Публикация».</span>
           </div>
+
+          <ReviewPanel l={l} onDone={(text) => { setFlash({ kind: "ok", text }); lesson.reload(); }} />
         </aside>
       </div>
     </main>
@@ -198,5 +200,63 @@ function LearnerPreview({ l }: { l: LessonDetail }) {
       {shown.map((b) => <section key={b.id} className={styles.previewBlock}><BlockView type={b.block_type} props={b.props} words={l.words} grammar={l.grammar} learner /></section>)}
       {shown.length < l.blocks.length && <p className="hint">Незаполненные блоки ученик не видит: {l.blocks.length - shown.length}.</p>}
     </article>
+  );
+}
+
+const REVIEW_LABELS = { submit: "Отправлено на проверку", approve: "Проверено", return: "Возвращено автору" } as const;
+
+/** Проверка урока (шаг 4): кнопки по правам и статусу, комментарий, история. */
+function ReviewPanel({ l, onDone }: { l: LessonDetail; onDone: (text: string) => void }) {
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const can = l.can;
+
+  async function go(action: "submit" | "approve" | "return", done: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.lessonAction(l.id, action, note.trim() || null);
+      setNote("");
+      onDone(done);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Не удалось сохранить");
+    } finally {
+      setBusy(false);
+    }
+  }
+  const blocking = l.checks.filter((c) => c.kind !== "unapproved_word");
+  const any = can && (can.submit || can.approve || can.return);
+
+  return (
+    <div className={`panel ${styles.pad} ${styles.meta}`}>
+      <h2 className={styles.blockH}>Проверка урока</h2>
+      {l.status === "draft" && !can?.submit && blocking.length > 0 && <span className="hint">Чтобы отправить на проверку, заполните блоки из списка выше.</span>}
+      {l.status === "in_review" && can?.own_edit && <div className="alert alert-warn">Этот урок составляли вы — проверить его должен другой человек (четыре глаза).</div>}
+      {l.status === "in_review" && !can?.approve && !can?.own_edit && <span className="hint">Урок на проверке — его проверяет проверяющий или владелец.</span>}
+      {l.status === "reviewed" && <span className="hint">Урок проверен и войдёт в следующий релиз, если все его слова утверждены.</span>}
+      {any && (
+        <label className={styles.f}>Комментарий {can?.return ? <span className="hint">обязателен, если возвращаете</span> : <span className="hint">необязательно</span>}
+          <textarea className="field" rows={2} value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)}
+            placeholder={can?.return ? "Что исправить: например, «блок 3 — реплика не из этого диалога»" : ""} />
+        </label>
+      )}
+      {error && <div className="alert alert-error" role="alert">{error}</div>}
+      <div className={styles.btns}>
+        {can?.submit && <button type="button" className="btn btn-primary" disabled={busy} onClick={() => go("submit", "Отправлено на проверку.")}>Отправить на проверку</button>}
+        {can?.approve && <button type="button" className="btn btn-ok" disabled={busy} onClick={() => go("approve", "Проверено. Урок войдёт в релиз, когда все его слова утвердят.")}>Проверено</button>}
+        {can?.return && <button type="button" className="btn btn-warn" disabled={busy || !note.trim()} onClick={() => go("return", "Возвращено автору.")}>Вернуть автору</button>}
+      </div>
+      {l.reviews.length > 0 && (
+        <ul className={styles.history}>
+          {l.reviews.map((r) => (
+            <li key={r.id}>
+              <span className="hint">{formatDate(r.created_at)} · {r.by}</span>
+              <span>{REVIEW_LABELS[r.action]}{r.note ? <span className="hint"> — «{r.note}»</span> : null}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

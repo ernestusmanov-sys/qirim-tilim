@@ -400,11 +400,12 @@ export interface SourceEntryView {
 // ---------------------------------------------------------------- «Журнал решений» (этап 3, шаг 4)
 
 export type JournalAction =
-  | "created" | "merged" | "postponed" | "rejected" | "verified" | "returned" | "approved" | "edited" | "conflict" | "source";
+  | "created" | "merged" | "postponed" | "rejected" | "verified" | "returned" | "approved" | "edited" | "conflict" | "source"
+  | "lesson_submitted" | "lesson_reviewed" | "lesson_returned" | "release_published";
 
 export interface JournalItem {
   at: string;
-  kind: "queue" | "review" | "conflict" | "source";
+  kind: "queue" | "review" | "conflict" | "source" | "lesson" | "release";
   action: JournalAction;
   lexeme_id: string | null;
   target: string | null;
@@ -412,7 +413,7 @@ export interface JournalItem {
   subject: string | null;
   note: string | null;
   extra: { in_batch?: boolean; lexemes?: number; senses?: number; resolution?: string; rule?: string;
-    conflict_id?: string; source_id?: string; fields?: Record<string, unknown>; group_id?: string };
+    conflict_id?: string; source_id?: string; fields?: Record<string, unknown>; group_id?: string; lesson_id?: string; version?: number };
   actor: string | null;
   actor_role: StaffRole | null;
 }
@@ -490,6 +491,8 @@ export interface LessonDetail {
   words: LessonWord[];
   grammar: Array<{ id: string; title: string }>;
   checks: Array<{ kind: "incomplete" | "unapproved_word" | "broken" | "empty"; text: string; block_id?: string }>;
+  reviews: Array<{ id: string; action: "submit" | "approve" | "return"; note: string | null; created_at: string; by: string }>;
+  can?: { submit: boolean; approve: boolean; return: boolean; own_edit: boolean };
 }
 
 export interface GrammarTopic {
@@ -532,3 +535,23 @@ export interface LibraryDetail extends LibraryItem {
   formats: InsertAs[];
 }
 export type LibrarySummary = Record<LibraryMaterial, { label: string; total: number; types: Record<string, number> }>;
+
+// ---------------------------------------------------------------- «Публикация» (этап 4, шаг 4)
+
+export interface ReleasePreview {
+  course_id: string;
+  lessons: Array<{ id: string; title: string; path: string; status: LessonStatus; verdict: "included" | "held" | "skipped"; reasons: string[]; omitted: number }>;
+  counts: { included: number; held: number; skipped: number };
+  diff: { added: string[]; changed: string[]; removed: string[] };
+  next_version: number;
+  previous: { version: number; published_at: string } | null;
+}
+
+export interface ReleaseItem {
+  id: string;
+  version: number;
+  note: string | null;
+  summary: { lessons?: number; held?: number; added?: string[]; changed?: string[]; removed?: string[] };
+  published_at: string;
+  published_by: string | null;
+}

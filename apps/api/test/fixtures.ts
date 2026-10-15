@@ -100,3 +100,22 @@ export async function seed(): Promise<Fixture> {
     await c.end();
   }
 }
+
+/**
+ * Урок → «проверено» в обход API, как это сделал бы проверяющий (барьер 0017 требует человека с ролью
+ * проверяющего, не правившего урок). Для тестов, которым нужен уже проверенный урок.
+ */
+export async function markLessonReviewed(db: Client, lessonId: string) {
+  const { rows: [r] } = await db.query(
+    `INSERT INTO learn.users(email, display_name, role) VALUES ('fixture-reviewer@qirim.test', 'Проверяющий (фикстура)', 'reviewer')
+     ON CONFLICT (email) DO UPDATE SET role = 'reviewer' RETURNING id`);
+  await db.query("BEGIN");
+  try {
+    await db.query("SELECT set_config('app.actor_type', 'human', true), set_config('app.actor_id', $1, true)", [r.id]);
+    await db.query("UPDATE content.lessons SET status = 'reviewed' WHERE id = $1", [lessonId]);
+    await db.query("COMMIT");
+  } catch (e) {
+    await db.query("ROLLBACK");
+    throw e;
+  }
+}

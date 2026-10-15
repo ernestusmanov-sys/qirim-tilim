@@ -1,0 +1,171 @@
+/* «Публикация курса» — макет этапа 4: что войдёт в релиз слева, публикация и история справа. */
+.main {
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 28px 32px 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.h1 {
+  margin: 0;
+  font-size: 26px;
+}
+
+.lead {
+  margin: 6px 0 0;
+  color: var(--muted);
+  max-width: 860px;
+}
+
+.blockH {
+  margin: 0;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: var(--muted);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 380px);
+  gap: 18px;
+  align-items: start;
+}
+
+.col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.pad {
+  padding: 16px 18px;
+}
+
+.box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.inc {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.inc li {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  padding: 11px 16px;
+  border-top: 1px solid var(--chip);
+  align-items: baseline;
+  font-size: 14px;
+}
+
+.inc li:first-child {
+  border-top: 0;
+}
+
+.why,
+.note {
+  grid-column: 2 / 4;
+  font-size: 13px;
+}
+
+.why {
+  color: var(--warn);
+}
+
+.note {
+  color: var(--muted);
+}
+
+.chg {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 4px;
+  white-space: nowrap;
+  justify-self: start;
+}
+
+.add {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.skip {
+  background: var(--chip);
+  color: var(--muted);
+}
+
+.block {
+  background: var(--warn-soft);
+  color: var(--warn);
+  border: 1px solid var(--warn-border);
+}
+
+.kv {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 14px;
+  margin: 0;
+  font-size: 14px;
+}
+
+.kv dt {
+  color: var(--muted);
+}
+
+.kv dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.f {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.releases {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 14px;
+}
+
+.releases li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+@media (max-width: 1000px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .main {
+    padding: 20px 16px 40px;
+  }
+  .inc li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .why,
+  .note {
+    grid-column: auto;
+  }
+}
