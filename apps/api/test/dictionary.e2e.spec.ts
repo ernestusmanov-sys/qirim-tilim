@@ -153,7 +153,7 @@ describe("утверждение", () => {
     const batch = await http().post("/admin/dictionary/batch-approve").set(as("owner")).send({ lexeme_ids: [ids.own, ids.clean] });
     expect(batch.body).toMatchObject({ approved: 0, failed: 2 });
     expect((await http().post("/admin/dictionary/batch-approve").set(as("reviewer")).send({ lexeme_ids: [ids.own] })).status).toBe(403);
-    await db.query("UPDATE lang.conflicts SET status = 'resolved' WHERE lexeme_id = $1", [ids.own]);
+    await db.query("UPDATE lang.conflicts SET status = 'resolved', resolution = 'keep_both' WHERE lexeme_id = $1", [ids.own]);
     const ok = await http().post("/admin/dictionary/batch-approve").set(as("owner")).send({ lexeme_ids: [ids.own] });
     expect(ok.body).toMatchObject({ approved: 1, failed: 0 });
     expect((await one("SELECT in_batch FROM lang.review_actions WHERE lexeme_id = $1 AND action = 'approve'", [ids.own])).in_batch).toBe(true);
@@ -281,6 +281,13 @@ describe("правка редактором (шаг 1б)", () => {
   });
 });
 
+/** Открытые расхождения слова (шаг 3) — решить без изменения данных, где можно: утверждению они мешают. */
+async function settleConflicts(lexeme: string, who: string) {
+  const NO_CHANGE: Record<string, string> = { unattached: "rejected", duplicate: "keep_both", label: "keep_label", changed: "accepted" };
+  const open = (await http().get(`/admin/conflicts?lexeme_id=${lexeme}`).set(as(who))).body.items as Array<{ id: string; rule: string }>;
+  for (const c of open) expect((await http().post(`/admin/conflicts/${c.id}/resolve`).set(as(who)).send({ resolution: NO_CHANGE[c.rule] })).status).toBe(200);
+}
+
 describe("четыре глаза на правке и утверждении", () => {
   it("кто правил — не проверяет", async () => {
     const body = asInput(await card(ids.agyz));
@@ -292,11 +299,14 @@ describe("четыре глаза на правке и утверждении", 
     expect((await http().get(`/admin/dictionary/lexemes/${ids.agyz}`).set(as("owner"))).body.can)
       .toMatchObject({ verify: false, own_edit: true });
     expect((await review("reviewer", ids.agyz, { action: "verify" })).status).toBe(200);
+    expect((await review("owner", ids.agyz, { action: "approve" })).body.message).toMatch(/открыты расхождения/);
+    await settleConflicts(ids.agyz, "reviewer");
     expect((await review("owner", ids.agyz, { action: "approve" })).status).toBe(200);   // проверял другой
   });
 
   it("кто проверил — не утверждает (владелец в обеих ролях), ни через API, ни в базе", async () => {
     expect((await review("owner", ids.clean, { action: "verify" })).status).toBe(200);
+    await settleConflicts(ids.clean, "owner");
     const res = await review("owner", ids.clean, { action: "approve" });
     expect(res.status).toBe(403);
     expect(res.body.message).toMatch(/проверяли вы/);

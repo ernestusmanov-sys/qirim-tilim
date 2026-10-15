@@ -1,7 +1,9 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { PoolClient } from "pg";
 import { Actor } from "../auth/auth.guard";
+import { ConflictsService } from "../conflicts/conflicts.service";
 import { DbService } from "../db/db.service";
+import { moveLexemeStatus } from "../dictionary/lexeme-status";
 import { DecisionInput, LexemeInput, ListQueryInput, SenseInput, VariantInput } from "./review.schemas";
 
 /** Двухбуквенные звуки крымскотатарского: фильтр «к» не должен показывать слова на «къ». */
@@ -30,7 +32,10 @@ interface GroupRow {
 
 @Injectable()
 export class ReviewService {
-  constructor(@Inject(DbService) private readonly db: DbService) {}
+  constructor(
+    @Inject(DbService) private readonly db: DbService,
+    @Inject(ConflictsService) private readonly conflicts: ConflictsService,
+  ) {}
 
   // ------------------------------------------------------------------ чтение
 
@@ -170,6 +175,8 @@ export class ReviewService {
         [groupId, input.action, JSON.stringify(input), lexemeIds.length ? lexemeIds : null, inBatch, actor.id,
          "note" in input ? input.note ?? null : null])).rows;
       await c.query("UPDATE src.review_groups SET status = $2, updated_at = now() WHERE id = $1", [groupId, newStatus]);
+      // Расхождения (этап 3, шаг 3) — после записи решения: правило «не привязано» читает его payload.
+      for (const lexemeId of lexemeIds) await this.conflicts.detect(c, lexemeId, actor);
       await c.query(
         `INSERT INTO ops.admin_audit(actor_id, action, target_table, target_id, detail) VALUES ($1, $2, 'src.review_groups', $3, $4)`,
         [actor.id, `review.${input.action}`, groupId, JSON.stringify({ group: g.group_key, lexeme_ids: lexemeIds, in_batch: inBatch })]);
@@ -232,6 +239,9 @@ export class ReviewService {
     const { rows } = await c.query("SELECT coalesce(max(sense_order), 0) AS last FROM lang.senses WHERE lexeme_id = $1", [lexemeId]);
     await this.addVariants(c, lexemeId, variants, actor);
     await this.addSenses(c, lexemeId, senses, Number(rows[0].last) + 1, actor);
+    // Новые значения у проверенного или утверждённого слова — снова к проверяющему (как правка, решение 5);
+    // иначе утверждённое слово ушло бы ученику с непроверенными значениями.
+    await moveLexemeStatus(c, lexemeId, ["verified", "approved"], "imported", actor);
   }
 
   private async addVariants(c: PoolClient, lexemeId: string, variants: VariantInput[], actor: Actor) {

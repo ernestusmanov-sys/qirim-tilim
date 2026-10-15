@@ -126,7 +126,8 @@ function LexemeBody({
 
       {lx.open_conflicts > 0 && (
         <div className="alert alert-warn">
-          <b>Открытых расхождений: {lx.open_conflicts}.</b> Пока они открыты, слово можно проверить, но нельзя утвердить.
+          <b>Открытых расхождений: {lx.open_conflicts}.</b> Пока они открыты, слово можно проверить, но нельзя утвердить.{" "}
+          <Link href={`/conflicts?lexeme=${lx.id}`}>Открыть в «Расхождениях»</Link>
         </div>
       )}
       {lastReturn && (

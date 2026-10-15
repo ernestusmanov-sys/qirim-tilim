@@ -1,4 +1,4 @@
-import type { GroupStatus, LexemeKind, LexemeStatus, SourceCode, StaffRole, Tier } from "./types";
+import type { ConflictRule, GroupStatus, LexemeKind, LexemeStatus, Resolution, SourceCode, StaffRole, Tier } from "./types";
 
 /** Уровни очереди (13-stage2-plan.md). В API — латиница, на экране — буквы из плана. */
 export const TIERS: Array<{ code: Tier; letter: string; label: string }> = [
@@ -99,3 +99,29 @@ export const REVIEW_ACTIONS: Record<string, string> = { verify: "Провере�
 
 export const formatDate = (iso: string) =>
   new Date(iso).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+// ---------------------------------------------------------------- «Расхождения»
+
+export const RULES: Array<{ code: ConflictRule; label: string; hint: string }> = [
+  { code: "unattached", label: "Не привязано", hint: "свидетельство источника не отнесено к значению" },
+  { code: "duplicate", label: "Повтор перевода", hint: "один перевод в двух значениях" },
+  { code: "changed", label: "Перевод изменён", hint: "не совпадает ни с одним источником" },
+  { code: "label", label: "Разные пометы", hint: "у источника есть помета, у значения — нет" },
+];
+export const ruleLabel = (r: ConflictRule | null) => (r ? RULES.find((x) => x.code === r)?.label ?? r : "Вручную");
+
+/** Варианты решения: ТЗ, раздел 6 — и свои там, где вариант ТЗ к правилу не подходит. */
+export const RESOLUTIONS: Record<Resolution, { label: string; hint: string }> = {
+  primary: { label: "Основной", hint: "главный перевод значения" },
+  extra: { label: "Дополнительный", hint: "показывать после основного" },
+  accepted: { label: "Допустимый", hint: "верно, но не главный" },
+  archaic: { label: "Устаревший", hint: "перевод с пометой «уст.»" },
+  dialect: { label: "Диалектный", hint: "перевод с пометой «диал.»" },
+  needs_check: { label: "Требует проверки", hint: "оставить открытым, нужен знаток" },
+  rejected: { label: "Не включать", hint: "в слово не переносится, остаётся в источнике" },
+  keep_a: { label: "Оставить в одном значении", hint: "из других значений перевод уйдёт" },
+  keep_both: { label: "Оставить везде", hint: "повтор законный" },
+  add_label: { label: "Принять помету", hint: "помета источника переходит к значению" },
+  keep_label: { label: "Без пометы", hint: "оставить значение как есть" },
+  gone: { label: "Исчезло после правки", hint: "условия больше нет" },
+};

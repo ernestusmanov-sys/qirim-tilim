@@ -18,6 +18,7 @@ tags:
   - name: admin-import
   - name: admin-review
   - name: admin-dictionary
+  - name: admin-conflicts
   - name: admin-content
   - name: analytics
 
@@ -619,21 +620,54 @@ paths:
       responses:
         '200': { description: OK }
 
+  # Расхождения (14-stage3-plan.md, шаг 3): находит API по четырём правилам без AI после решения очереди,
+  # правки слова и решения по расхождению; решает человек (ТЗ, раздел 6). Открытое — не даёт утвердить слово.
+  /admin/conflicts/summary:
+    get:
+      tags: [admin-conflicts]
+      security: [{ bearerAuth: [] }]
+      summary: Open conflicts per rule (manual = created without a rule), and how many await an expert (needs_check)
+      responses:
+        '200': { description: 'OK — { unattached|duplicate|changed|label|manual: { open, needs_check } }' }
+
   /admin/conflicts:
     get:
-      tags: [admin-review]
-      summary: List source conflicts
+      tags: [admin-conflicts]
       security: [{ bearerAuth: [] }]
+      summary: List conflicts (owner, editor, reviewer, author, analyst may read)
       parameters:
-        - { name: status, in: query, schema: { type: string, enum: [open, resolved] } }
+        - { name: status, in: query, schema: { type: string, enum: [open, resolved, all], default: open } }
+        - { name: rule, in: query, schema: { $ref: '#/components/schemas/ConflictRule' } }
+        - { name: lexeme_id, in: query, schema: { type: string, format: uuid } }
+        - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 200 } }
+        - { name: offset, in: query, schema: { type: integer, default: 0 } }
+      responses:
+        '200': { description: 'OK — { total, items: [{ id, lexeme_id, lemma, lexeme_status, rule, status, resolution, description, created_at, resolved_at, resolved_by }] }' }
+
+  /admin/conflicts/{conflictId}:
+    get:
+      tags: [admin-conflicts]
+      security: [{ bearerAuth: [] }]
+      summary: >
+        Conflict card — detail, the lexeme's senses and translations now, the source entry (if any),
+        history (ops.revisions), the resolutions allowed for its rule, and can_resolve.
+      parameters:
+        - { name: conflictId, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
         '200': { description: OK }
+        '404': { description: Not found }
 
   /admin/conflicts/{conflictId}/resolve:
     post:
-      tags: [admin-review]
-      summary: Resolve a source conflict (human decision)
+      tags: [admin-conflicts]
       security: [{ bearerAuth: [] }]
+      summary: >
+        Human decision (owner, editor, reviewer). Allowed per rule — unattached: primary, extra, accepted, archaic,
+        dialect (add the source translation to sense_id, with its attestation), rejected, needs_check; changed:
+        primary, extra, accepted, archaic, dialect (kind / usage label of that translation), needs_check; duplicate:
+        keep_a (keep only in sense_id), keep_both, needs_check; label: add_label, keep_label, needs_check.
+        needs_check keeps the conflict open and requires a note. Changing data of a verified/approved lexeme:
+        by an editor sends it back to imported, by a reviewer turns approved into verified, by the owner keeps it.
       parameters:
         - { name: conflictId, in: path, required: true, schema: { type: string, format: uuid } }
       requestBody:
@@ -644,10 +678,26 @@ paths:
               type: object
               required: [resolution]
               properties:
-                resolution: { type: string, enum: [primary, accepted, dialect, deprecated, needs_review] }
-                note: { type: string }
+                resolution:
+                  type: string
+                  enum: [primary, extra, accepted, archaic, dialect, needs_check, rejected, keep_a, keep_both, add_label, keep_label]
+                sense_id: { type: string, format: uuid }
+                note: { type: string, maxLength: 2000, nullable: true }
       responses:
-        '200': { description: OK }
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, enum: [open, resolved] }
+                  resolution: { type: string }
+                  lexeme_status: { $ref: '#/components/schemas/LexemeStatus' }
+                  changed: { type: boolean }
+        '400': { description: 'Resolution not allowed for the rule; missing sense_id; needs_check without a note' }
+        '403': { description: 'Role may not resolve' }
+        '409': { description: 'Already resolved; manual conflict; the translation or sense is gone; would leave a sense without translations' }
 
   /admin/sources/{sourceId}/entries/{entryId}:
     get:
@@ -731,6 +781,9 @@ components:
     ReviewStatus:
       type: string
       enum: [pending, postponed, decided, rejected, translation_only]
+    ConflictRule:
+      type: string
+      enum: [unattached, duplicate, changed, label]
     LexemeStatus:
       type: string
       enum: [draft, imported, needs_review, verified, approved]

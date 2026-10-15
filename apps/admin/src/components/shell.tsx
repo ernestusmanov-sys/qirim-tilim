@@ -13,7 +13,7 @@ const NAV = [
   { href: "/", label: "Очередь", ready: true },
   { href: "/dictionary", label: "Словарь", ready: true },
   { href: "#", label: "Источники", ready: false },
-  { href: "#", label: "Расхождения", ready: false },
+  { href: "/conflicts", label: "Расхождения", ready: true },
   { href: "#", label: "Журнал решений", ready: false },
 ];
 

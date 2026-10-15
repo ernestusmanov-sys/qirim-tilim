@@ -3,7 +3,9 @@ import { PoolClient } from "pg";
 import { Actor } from "../auth/auth.guard";
 import { DICT_APPROVE, DICT_EDIT, DICT_VERIFY } from "../auth/roles";
 import { DbService } from "../db/db.service";
+import { ConflictsService } from "../conflicts/conflicts.service";
 import { DictListQueryInput, EditInput, ReviewInput } from "./dictionary.schemas";
+import { moveLexemeStatus } from "./lexeme-status";
 
 /** Двухбуквенные звуки: фильтр «к» не показывает слова на «къ» (как в очереди). */
 const DIGRAPHS: Record<string, string[]> = { г: ["гъ"], к: ["къ"], н: ["нъ"], д: ["дж"] };
@@ -45,7 +47,10 @@ interface LexemeRow {
 
 @Injectable()
 export class DictionaryService {
-  constructor(@Inject(DbService) private readonly db: DbService) {}
+  constructor(
+    @Inject(DbService) private readonly db: DbService,
+    @Inject(ConflictsService) private readonly conflicts: ConflictsService,
+  ) {}
 
   // ------------------------------------------------------------------ чтение
 
@@ -385,16 +390,10 @@ export class DictionaryService {
       if (!changed) return { changed: 0, status: lx.review_status };
 
       // ---- статус: правка любого проверенного, утверждённого или возвращённого — снова к проверяющему
-      for (const table of ["lang.lexemes", "lang.senses", "lang.translations", "lang.lexeme_variants"]) {
-        const where = table === "lang.lexemes" ? "x.id = $1"
-          : table === "lang.translations" ? "x.sense_id IN (SELECT id FROM lang.senses WHERE lexeme_id = $1)" : "x.lexeme_id = $1";
-        const { rows } = await c.query<{ id: string; old: string }>(
-          `UPDATE ${table} x SET review_status = 'imported' FROM ${table} o
-           WHERE o.id = x.id AND ${where} AND x.review_status IN ('needs_review', 'verified', 'approved')
-           RETURNING x.id, o.review_status AS old`, [id]);
-        for (const r of rows) await this.revision(c, table, r.id, { review_status: r.old }, { review_status: "imported" }, actor);
-      }
+      await moveLexemeStatus(c, id, ["needs_review", "verified", "approved"], "imported", actor);
       await c.query("UPDATE lang.lexemes SET updated_at = now() WHERE id = $1", [id]);
+      // Правка могла убрать повтор или написать перевод, которого нет в источниках (шаг 3).
+      await this.conflicts.detect(c, id, actor);
       await c.query(
         "INSERT INTO lang.review_actions(lexeme_id, action, note, actor_id) VALUES ($1, 'edit', $2, $3)",
         [id, input.note?.trim() || null, actor.id]);

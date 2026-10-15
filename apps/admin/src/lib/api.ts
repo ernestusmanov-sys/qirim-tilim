@@ -2,7 +2,8 @@
 
 import { clearSession, currentSession, saveSession } from "./session";
 import type {
-  BatchResult, DecisionInput, DecisionResult, DictLexeme, DictPage, DictSummary, EditInput, GroupCard, LexemeHit, LoginResponse,
+  BatchResult, ConflictDetail, ConflictPage, ConflictSummary, DecisionInput, DecisionResult, DictLexeme, DictPage, DictSummary,
+  EditInput, GroupCard, ResolveInput, LexemeHit, LoginResponse,
   QueuePage, ReviewInput, SummaryRow,
 } from "./types";
 
@@ -169,6 +170,13 @@ export const api = {
     request<{ status: string }>(`/admin/dictionary/lexemes/${encodeURIComponent(id)}/review`, { method: "POST", body: JSON.stringify(body) }),
   dictEdit: (id: string, body: EditInput) =>
     request<{ changed: number; status: string }>(`/admin/dictionary/lexemes/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
+  conflictSummary: () => request<ConflictSummary>("/admin/conflicts/summary"),
+  conflictList: (f: { status?: string; rule?: string; lexeme_id?: string; limit?: number; offset?: number }) =>
+    request<ConflictPage>(`/admin/conflicts${qs({ ...f })}`),
+  conflict: (id: string) => request<ConflictDetail>(`/admin/conflicts/${encodeURIComponent(id)}`),
+  conflictResolve: (id: string, body: ResolveInput) =>
+    request<{ status: string; resolution: string; lexeme_status: string; changed?: boolean }>(
+      `/admin/conflicts/${encodeURIComponent(id)}/resolve`, { method: "POST", body: JSON.stringify(body) }),
   dictBatchApprove: (ids: string[]) =>
     request<{ approved: number; failed: number; results: Array<{ lexeme_id: string; ok: boolean; error?: string }> }>(
       "/admin/dictionary/batch-approve", { method: "POST", body: JSON.stringify({ lexeme_ids: ids }) }),

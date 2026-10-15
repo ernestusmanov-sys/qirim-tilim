@@ -281,3 +281,52 @@ export interface EditInput {
   variants: Array<{ id?: string; text: string; kind: VariantKind }>;
   note: string | null;
 }
+
+// ---------------------------------------------------------------- «Расхождения» (этап 3, шаг 3)
+
+export type ConflictRule = "unattached" | "duplicate" | "changed" | "label";
+export type Resolution =
+  | "primary" | "extra" | "accepted" | "archaic" | "dialect" | "needs_check"
+  | "rejected" | "keep_a" | "keep_both" | "add_label" | "keep_label" | "gone";
+
+export type ConflictSummary = Record<ConflictRule | "manual", { open: number; needs_check: number }>;
+
+export interface ConflictItem {
+  id: string;
+  lexeme_id: string;
+  lemma: string;
+  lexeme_status: LexemeStatus;
+  rule: ConflictRule | null;
+  status: "open" | "resolved";
+  resolution: Resolution | null;
+  description: string;
+  created_at: string;
+  resolved_at: string | null;
+  resolved_by: string | null;
+}
+
+export interface ConflictPage {
+  total: number;
+  items: ConflictItem[];
+}
+
+export interface ConflictDetail extends ConflictItem {
+  resolution_note: string | null;
+  detail: {
+    ru?: string; src?: SourceCode | null; location?: string | null; entry?: string;
+    text?: string; senses?: string[]; translation_id?: string; sense_id?: string; label?: string;
+  };
+  senses: Array<{ id: string; sense_order: number; labels_raw: string[] | null;
+    translations: Array<{ id: string; text: string; kind: string; usage_label: string | null }> }>;
+  history: Array<{ version: number; changed_at: string; old_value: Record<string, unknown> | null;
+    new_value: Record<string, unknown> | null; by: string | null }>;
+  source_entry: { id: string; headword_raw: string; body_raw: string; location: string | null; source: string } | null;
+  options: Exclude<Resolution, "gone">[];
+  can_resolve: boolean;
+}
+
+export interface ResolveInput {
+  resolution: Exclude<Resolution, "gone">;
+  sense_id?: string;
+  note?: string | null;
+}
