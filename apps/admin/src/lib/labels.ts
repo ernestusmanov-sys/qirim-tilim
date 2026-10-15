@@ -1,4 +1,6 @@
-import type { ConflictRule, GroupStatus, LexemeKind, LexemeStatus, Resolution, SourceCode, StaffRole, Tier } from "./types";
+import type {
+  ConflictRule, GroupStatus, LexemeKind, LexemeStatus, Resolution, RightsStatus, SourceCode, SourceRole, StaffRole, Tier,
+} from "./types";
 
 /** Уровни очереди (13-stage2-plan.md). В API — латиница, на экране — буквы из плана. */
 export const TIERS: Array<{ code: Tier; letter: string; label: string }> = [
@@ -125,3 +127,14 @@ export const RESOLUTIONS: Record<Resolution, { label: string; hint: string }> = 
   keep_label: { label: "Без пометы", hint: "оставить значение как есть" },
   gone: { label: "Исчезло после правки", hint: "условия больше нет" },
 };
+
+// ---------------------------------------------------------------- «Источники»
+
+export const SOURCE_ROLES: Record<SourceRole, string> = { primary: "основной", secondary: "для сверки", external: "внешний" };
+export const RIGHTS: Record<RightsStatus, string> = {
+  granted: "есть", public_domain: "общественное достояние", not_needed: "не нужны — не копируется", unknown: "не выяснено",
+};
+export const EDITION_ROLES: Record<string, string> = {
+  primary: "основная", comparison: "сверочная", secondary: "сверочная", not_imported: "не загружена",
+};
+export const PARSE_STATUSES: Record<string, string> = { auto_parsed: "разобрано", needs_review: "проверить", duplicate: "дубль" };

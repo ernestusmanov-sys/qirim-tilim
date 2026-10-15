@@ -77,7 +77,7 @@
   gap: 6px;
   align-items: center;
   background: var(--accent-chip);
-  border: 1px solid var(--accent-line);
+  border: 1px solid var(--accent-border);
   border-radius: 999px;
   padding: 2px 4px 2px 12px;
   font-size: 14px;
@@ -176,7 +176,7 @@
 
 .mark {
   background: var(--warn-soft);
-  border-bottom: 2px solid var(--warn-line);
+  border-bottom: 2px solid var(--warn-border);
 }
 
 .entry {
@@ -206,7 +206,7 @@
   display: flex;
   gap: 8px;
   align-items: flex-start;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border);
   border-radius: 6px;
   padding: 9px 11px;
   cursor: pointer;

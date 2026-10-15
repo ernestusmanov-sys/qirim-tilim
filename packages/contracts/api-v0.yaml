@@ -19,6 +19,7 @@ tags:
   - name: admin-review
   - name: admin-dictionary
   - name: admin-conflicts
+  - name: admin-sources
   - name: admin-content
   - name: analytics
 
@@ -259,12 +260,48 @@ paths:
 
   # --------------------------------------------------------- admin: import
   /admin/sources:
+    get:
+      tags: [admin-sources]
+      security: [{ bearerAuth: [] }]
+      summary: >
+        Sources with their legal history (ТЗ §44) — author, year, publisher, role (primary/secondary/external),
+        rights status and note, files with edition date and role, entry and attestation counts (14-stage3-plan.md, step 2).
+      responses:
+        '200': { description: OK }
     post:
       tags: [admin-import]
       security: [{ bearerAuth: [] }]
-      summary: Register a source (dictionary/book) and upload its file
+      summary: Register a source (dictionary/book) and upload its file (not implemented yet)
       responses:
         '201': { description: Created }
+
+  /admin/sources/{sourceId}/legal:
+    put:
+      tags: [admin-sources]
+      security: [{ bearerAuth: [] }]
+      summary: Owner fills in what is known about a source; every change goes to ops.revisions (DB trigger enforces owner, 0013)
+      parameters:
+        - { name: sourceId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rights_status]
+              properties:
+                author: { type: string, maxLength: 300, nullable: true }
+                year: { type: integer, minimum: 1000, maximum: 2100, nullable: true }
+                publisher: { type: string, maxLength: 300, nullable: true }
+                rights_status: { type: string, enum: [granted, public_domain, not_needed, unknown] }
+                license_note: { type: string, maxLength: 2000, nullable: true }
+                redistribution_allowed: { type: boolean, nullable: true }
+                notes: { type: string, maxLength: 2000, nullable: true }
+      responses:
+        '200': { description: 'OK — { changed: number of fields changed }' }
+        '400': { description: Invalid payload }
+        '403': { description: Only the owner }
+        '404': { description: Not found }
 
   /admin/import-batches:
     post:
@@ -700,16 +737,18 @@ paths:
         '403': { description: 'Role may not resolve' }
         '409': { description: 'Already resolved; manual conflict; the translation or sense is gone; would leave a sense without translations' }
 
-  /admin/sources/{sourceId}/entries/{entryId}:
+  /admin/source-entries/{entryId}:
     get:
-      tags: [admin-review]
+      tags: [admin-sources]
       security: [{ bearerAuth: [] }]
-      summary: "'Source view' — jump from a lexeme/translation to the original scanned/extracted record"
+      summary: >
+        'Source view' — the entry as in the original (headword/body spans B/I), neighbours ±5 in the same import
+        batch, file, edition, location, parse status and notes, and the lexemes that cite it. Read only (rule 5).
       parameters:
-        - { name: sourceId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: entryId, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
         '200': { description: OK }
+        '404': { description: Not found }
 
   # --------------------------------------------------------- admin: content
   /admin/lessons/{lessonId}/blocks:

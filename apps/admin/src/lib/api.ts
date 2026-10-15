@@ -3,7 +3,7 @@
 import { clearSession, currentSession, saveSession } from "./session";
 import type {
   BatchResult, ConflictDetail, ConflictPage, ConflictSummary, DecisionInput, DecisionResult, DictLexeme, DictPage, DictSummary,
-  EditInput, GroupCard, ResolveInput, LexemeHit, LoginResponse,
+  EditInput, GroupCard, ResolveInput, SourceEntryView, SourceItem, SourceLegalInput, LexemeHit, LoginResponse,
   QueuePage, ReviewInput, SummaryRow,
 } from "./types";
 
@@ -170,6 +170,10 @@ export const api = {
     request<{ status: string }>(`/admin/dictionary/lexemes/${encodeURIComponent(id)}/review`, { method: "POST", body: JSON.stringify(body) }),
   dictEdit: (id: string, body: EditInput) =>
     request<{ changed: number; status: string }>(`/admin/dictionary/lexemes/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
+  sources: () => request<{ items: SourceItem[] }>("/admin/sources"),
+  sourceLegal: (id: string, body: SourceLegalInput) =>
+    request<{ changed: number }>(`/admin/sources/${encodeURIComponent(id)}/legal`, { method: "PUT", body: JSON.stringify(body) }),
+  sourceEntry: (id: string) => request<SourceEntryView>(`/admin/source-entries/${encodeURIComponent(id)}`),
   conflictSummary: () => request<ConflictSummary>("/admin/conflicts/summary"),
   conflictList: (f: { status?: string; rule?: string; lexeme_id?: string; limit?: number; offset?: number }) =>
     request<ConflictPage>(`/admin/conflicts${qs({ ...f })}`),

@@ -11,6 +11,8 @@ import { ConflictsService } from "./conflicts/conflicts.service";
 import { DictionaryController } from "./dictionary/dictionary.controller";
 import { DictionaryService } from "./dictionary/dictionary.service";
 import { ReviewController } from "./review/review.controller";
+import { SourcesController } from "./sources/sources.controller";
+import { SourcesService } from "./sources/sources.service";
 import { ReviewService } from "./review/review.service";
 
 const keys = loadKeys();
@@ -20,7 +22,7 @@ const keys = loadKeys();
     DbModule,
     JwtModule.register({ privateKey: keys.privateKey, publicKey: keys.publicKey, signOptions: { algorithm: "RS256" } }),
   ],
-  controllers: [HealthController, AuthController, ReviewController, DictionaryController, ConflictsController],
-  providers: [AuthGuard, ReviewService, TokensService, DictionaryService, ConflictsService],
+  controllers: [HealthController, AuthController, ReviewController, DictionaryController, ConflictsController, SourcesController],
+  providers: [AuthGuard, ReviewService, TokensService, DictionaryService, ConflictsService, SourcesService],
 })
 export class AppModule {}

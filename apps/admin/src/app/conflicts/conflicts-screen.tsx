@@ -199,7 +199,10 @@ function DetailBody({ c, session, onDone }: { c: ConflictDetail; session: Sessio
               : c.rule === "changed" ? "Источники" : c.rule === "duplicate" ? "Повтор" : "Источник"}
           </div>
           {c.source_entry ? (
-            <p className={styles.entry}><b>{c.source_entry.headword_raw}</b> — {c.source_entry.body_raw}</p>
+            <p className={styles.entry}>
+              <b>{c.source_entry.headword_raw}</b> — {c.source_entry.body_raw}{" "}
+              <Link href={`/sources/entries/${c.source_entry.id}?lexeme=${c.lexeme_id}`}>Открыть в режиме «Источник»</Link>
+            </p>
           ) : c.rule === "changed" ? (
             <p>«{c.detail.text}» нет ни в одном источнике, по которому слово создано в очереди — его написал или изменил редактор.</p>
           ) : c.rule === "duplicate" ? (

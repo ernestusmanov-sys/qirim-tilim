@@ -161,7 +161,7 @@ function LexemeBody({
                       {s.review_status === "needs_review" && <span className="pill st-needs_review">вернули</span>}
                     </div>
                     <div className={styles.atts}>
-                      {atts.length ? atts.map((a) => <AttChip key={a.id} a={a} />) : <span className="hint">Других подтверждений нет</span>}
+                      {atts.length ? atts.map((a) => <AttChip key={a.id} a={a} lexemeId={lx.id} />) : <span className="hint">Других подтверждений нет</span>}
                     </div>
                   </div>
                   {lx.can.return && (
@@ -253,7 +253,11 @@ function LexemeBody({
             <h2 className={`${styles.blockH} ${styles.panelH}`}>Записи источников · {lx.attestations.length}</h2>
             <ul className={styles.list}>
               {lexemeLevel.map((a) => (
-                <li key={a.id}><span className="src-code">{a.src ? sourceShort(a.src) : "?"}</span> {a.headword_raw} · {a.location} — статья-каркас</li>
+                <li key={a.id}>
+                  <span className="src-code">{a.src ? sourceShort(a.src) : "?"}</span>{" "}
+                  {a.entry_id ? <Link href={`/sources/entries/${a.entry_id}?lexeme=${lx.id}`}>{a.headword_raw} · {a.location}</Link>
+                    : <>{a.headword_raw} · {a.location}</>} — статья-каркас
+                </li>
               ))}
               {lexemeLevel.length === 0 && <li className="hint">Статьи-каркаса нет — значения собраны редактором.</li>}
             </ul>
@@ -287,13 +291,17 @@ function editHint(lx: DictLexeme) {
   }
 }
 
-function AttChip({ a }: { a: DictAttestation }) {
-  return (
-    <span className={styles.att} title={a.source}>
+function AttChip({ a, lexemeId }: { a: DictAttestation; lexemeId: string }) {
+  const inner = (
+    <>
       <span className="src-code">{a.src ? sourceShort(a.src) : "?"}</span> {a.headword_raw ?? "—"}
       {a.location && <span className="muted"> · {a.location}</span>}
-    </span>
+    </>
   );
+  // Свидетельство → исходная запись источника (режим «Источник», шаг 2).
+  return a.entry_id
+    ? <Link className={styles.att} title={`${a.source} — открыть запись`} href={`/sources/entries/${a.entry_id}?lexeme=${lexemeId}`}>{inner}</Link>
+    : <span className={styles.att} title={a.source}>{inner}</span>;
 }
 
 /** История: действия проверки и правки (ревизии), сгруппированные по человеку и минуте. */

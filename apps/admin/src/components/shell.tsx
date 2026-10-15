@@ -12,7 +12,7 @@ import styles from "./shell.module.css";
 const NAV = [
   { href: "/", label: "Очередь", ready: true },
   { href: "/dictionary", label: "Словарь", ready: true },
-  { href: "#", label: "Источники", ready: false },
+  { href: "/sources", label: "Источники", ready: true },
   { href: "/conflicts", label: "Расхождения", ready: true },
   { href: "#", label: "Журнал решений", ready: false },
 ];

@@ -330,3 +330,69 @@ export interface ResolveInput {
   sense_id?: string;
   note?: string | null;
 }
+
+// ---------------------------------------------------------------- «Источники» (этап 3, шаг 2)
+
+export type SourceRole = "primary" | "secondary" | "external";
+export type RightsStatus = "granted" | "public_domain" | "not_needed" | "unknown";
+
+export interface SourceItem {
+  id: string;
+  title: string;
+  author: string | null;
+  year: number | null;
+  publisher: string | null;
+  content_type: string | null;
+  direction: string | null;
+  source_role: SourceRole;
+  rights_status: RightsStatus;
+  license_note: string | null;
+  redistribution_allowed: boolean | null;
+  notes: string | null;
+  created_at: string;
+  legal_updated_at: string | null;
+  legal_updated_by: string | null;
+  entries: number;
+  attestations: number;
+  files: Array<{ id: string; name: string; edition_date: string | null; edition_role: string | null; covers: string | null; format: string | null; uploaded_at: string }>;
+}
+
+export interface SourceLegalInput {
+  author: string | null;
+  year: number | null;
+  publisher: string | null;
+  rights_status: RightsStatus;
+  license_note: string | null;
+  redistribution_allowed: boolean | null;
+  notes: string | null;
+}
+
+export interface SourceEntryView {
+  id: string;
+  ordinal: number;
+  headword_raw: string;
+  body_raw: string;
+  headword_spans: Array<{ kind: string; text: string }> | null;
+  body_spans: Array<{ kind: string; text: string }> | null;
+  location: string | null;
+  page: number | null;
+  section: string | null;
+  entry_kind: string | null;
+  parse_status: string;
+  parse_notes: string[] | null;
+  parse_issues: unknown;
+  duplicate_of_id: string | null;
+  file: string;
+  edition_date: string | null;
+  edition_role: string | null;
+  covers: string | null;
+  archive_path: string | null;
+  source_id: string;
+  source: string;
+  author: string | null;
+  content_type: string | null;
+  direction: string | null;
+  source_role: SourceRole;
+  neighbours: Array<{ id: string; ordinal: number; headword_raw: string; body_preview: string; location: string | null; parse_status: string }>;
+  lexemes: Array<{ id: string; lemma: string; review_status: LexemeStatus; level: "lexeme" | "sense" | "translation"; sense_order: number | null }>;
+}

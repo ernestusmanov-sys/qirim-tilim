@@ -100,7 +100,7 @@ export class ReviewService {
     }
     for (const a of p.unmapped) entryIds.add(a.entry);
     const entries = await this.db.query(
-      `SELECT e.id, s.title AS source, s.content_type, f.edition_date, f.covers, e.location, e.section,
+      `SELECT e.id, s.title AS source, s.content_type, f.edition_date::text AS edition_date, f.covers, e.location, e.section,
               e.headword_raw, e.body_raw, e.parse_status, e.parse_issues
        FROM src.source_entries e JOIN src.import_batches b ON b.id = e.import_batch_id
        JOIN src.source_files f ON f.id = b.source_file_id JOIN src.sources s ON s.id = f.source_id
