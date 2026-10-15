@@ -2,7 +2,7 @@
 
 import { clearSession, currentSession, saveSession } from "./session";
 import type {
-  BatchResult, DecisionInput, DecisionResult, DictLexeme, DictPage, DictSummary, GroupCard, LexemeHit, LoginResponse,
+  BatchResult, DecisionInput, DecisionResult, DictLexeme, DictPage, DictSummary, EditInput, GroupCard, LexemeHit, LoginResponse,
   QueuePage, ReviewInput, SummaryRow,
 } from "./types";
 
@@ -167,6 +167,8 @@ export const api = {
   dictLexeme: (id: string) => request<DictLexeme>(`/admin/dictionary/lexemes/${encodeURIComponent(id)}`),
   dictReview: (id: string, body: ReviewInput) =>
     request<{ status: string }>(`/admin/dictionary/lexemes/${encodeURIComponent(id)}/review`, { method: "POST", body: JSON.stringify(body) }),
+  dictEdit: (id: string, body: EditInput) =>
+    request<{ changed: number; status: string }>(`/admin/dictionary/lexemes/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
   dictBatchApprove: (ids: string[]) =>
     request<{ approved: number; failed: number; results: Array<{ lexeme_id: string; ok: boolean; error?: string }> }>(
       "/admin/dictionary/batch-approve", { method: "POST", body: JSON.stringify({ lexeme_ids: ids }) }),

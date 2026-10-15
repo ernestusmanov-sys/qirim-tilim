@@ -473,14 +473,81 @@ paths:
       responses:
         '200': { description: OK }
         '404': { description: Not found }
+    put:
+      tags: [admin-dictionary]
+      security: [{ bearerAuth: [] }]
+      summary: >
+        Edit a lexeme (editor, owner) — the desired state of senses and variants. Rows with id are kept (their
+        attestations stay), without id are new; a translation id from another sense moves it; merged_from lists
+        senses folded into this one (their attestations move here). A sense with attestations cannot simply be
+        dropped. Any change sends the lexeme and everything in it back to imported (awaiting a reviewer), and
+        whoever edited may not verify it.
+      parameters:
+        - { name: lexemeId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [senses]
+              properties:
+                senses:
+                  type: array
+                  minItems: 1
+                  maxItems: 60
+                  items:
+                    type: object
+                    required: [translations]
+                    properties:
+                      id: { type: string, format: uuid }
+                      merged_from: { type: array, items: { type: string, format: uuid } }
+                      labels: { type: array, maxItems: 20, items: { type: string, maxLength: 60 } }
+                      government_ru: { type: string, maxLength: 120, nullable: true }
+                      translations:
+                        type: array
+                        minItems: 1
+                        maxItems: 50
+                        items:
+                          type: object
+                          required: [text]
+                          properties:
+                            id: { type: string, format: uuid }
+                            text: { type: string, maxLength: 500 }
+                            kind: { type: string, enum: [primary, accepted, extra], default: accepted }
+                variants:
+                  type: array
+                  maxItems: 50
+                  items:
+                    type: object
+                    required: [text]
+                    properties:
+                      id: { type: string, format: uuid }
+                      text: { type: string, maxLength: 500 }
+                      kind: { type: string, enum: [alternative, dialect, colloquial, vernacular, archaic, spelling] }
+                note: { type: string, maxLength: 2000, nullable: true }
+      responses:
+        '200':
+          description: 'changed = number of rows changed (0 — nothing written, status kept)'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  changed: { type: integer }
+                  status: { $ref: '#/components/schemas/LexemeStatus' }
+        '400': { description: 'Invalid payload; an id from another lexeme; a duplicate; dropping an attested sense' }
+        '403': { description: 'Only the editor or the owner edits' }
+        '404': { description: Not found }
 
   /admin/dictionary/lexemes/{lexemeId}/review:
     post:
       tags: [admin-dictionary]
       security: [{ bearerAuth: [] }]
       summary: >
-        verify (reviewer or owner; not the person who decided the lexeme in the queue), return (reviewer or owner;
-        note required; optional sense_ids returns only those senses) or approve (owner only; verified, no open conflicts).
+        verify (reviewer or owner; not the person who decided or edited the lexeme), return (reviewer or owner;
+        note required; optional sense_ids returns only those senses) or approve (owner only; verified, no open
+        conflicts, and not the person who verified it).
       parameters:
         - { name: lexemeId, in: path, required: true, schema: { type: string, format: uuid } }
       requestBody:

@@ -95,7 +95,7 @@ export const LEXEME_STATUSES: Array<{ code: Exclude<LexemeStatus, "draft">; labe
 export const lexemeStatusLabel = (s: LexemeStatus) =>
   LEXEME_STATUSES.find((x) => x.code === s)?.label ?? (s === "draft" ? "Черновик" : s);
 
-export const REVIEW_ACTIONS: Record<string, string> = { verify: "Проверено", return: "Возвращено", approve: "Утверждено" };
+export const REVIEW_ACTIONS: Record<string, string> = { verify: "Проверено", return: "Возвращено", approve: "Утверждено", edit: "Правка" };
 
 export const formatDate = (iso: string) =>
   new Date(iso).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });

@@ -254,3 +254,68 @@
     width: 100%;
   }
 }
+
+/* ---------- правка (шаг 1б) ---------- */
+.editSense {
+  grid-template-columns: 28px minmax(0, 1fr);
+}
+
+.editRow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+}
+
+.editLabel {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.trList {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.trList li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 150px) auto;
+  gap: 6px;
+  align-items: center;
+}
+
+.editTools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  align-items: center;
+}
+
+.mergePick {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  font-size: 13px;
+}
+
+.problems {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.addBtn {
+  align-self: flex-start;
+}
+
+.varList {
+  margin: 0;
+  padding: 12px 16px;
+}

@@ -10,6 +10,7 @@ import { formatDate, kindLabel, lexemeStatusLabel, REVIEW_ACTIONS, sourceShort }
 import type { Session } from "@/lib/session";
 import type { DictAttestation, DictLexeme, DictRevision } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
+import { LexemeEditor } from "./lexeme-editor";
 import styles from "./lexeme.module.css";
 
 export function LexemeScreen() {
@@ -57,6 +58,7 @@ function LexemeBody({
   const [flagged, setFlagged] = useState<Set<string>>(new Set());
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(false);
   const verifier = session.user.role === "reviewer" || session.user.role === "owner";
   const owner = session.user.role === "owner";
   const lastOf = (action: string) => [...lx.reviews].reverse().find((r) => r.action === action);
@@ -137,6 +139,10 @@ function LexemeBody({
       {flash && <div className={`alert alert-${flash.kind}`} role="status">{flash.text}</div>}
 
       <div className={styles.layout}>
+        {editing ? (
+          <LexemeEditor lx={lx} onCancel={() => setEditing(false)}
+            onSaved={(text) => { setEditing(false); setFlash({ kind: "ok", text }); reload(); }} />
+        ) : (
         <section className={styles.content}>
           <h2 className={styles.blockH}>Значения · {lx.senses.length}</h2>
           <div className="panel">
@@ -174,14 +180,31 @@ function LexemeBody({
           </div>
           {lx.can.return && <p className="hint">Отметьте «вернуть», если неверно только это значение: на доработку уйдёт оно, а не всё слово.</p>}
         </section>
+        )}
 
         <aside className={styles.side}>
+          {lx.can.edit && !editing && (
+            <div className={`panel ${styles.decide}`}>
+              <h2 className={styles.blockH}>Правка</h2>
+              <span className="hint">{editHint(lx)}</span>
+              <div className={styles.buttons}>
+                <button type="button" className={`btn ${lx.review_status === "needs_review" ? "btn-primary" : ""}`}
+                  onClick={() => { setFlash(null); setEditing(true); }}>Править слово</button>
+              </div>
+            </div>
+          )}
           <div className={`panel ${styles.decide}`}>
             {verifier ? (
               <>
                 <h2 className={styles.blockH}>{owner ? "Решение" : "Решение проверяющего"}</h2>
                 {lx.can.own_decision && lx.review_status === "imported" && (
                   <div className="alert alert-warn">По этому слову решение принимали вы — проверить должен другой проверяющий (правило четырёх глаз).</div>
+                )}
+                {lx.can.own_edit && !lx.can.own_decision && lx.review_status === "imported" && (
+                  <div className="alert alert-warn">Это слово правили вы — проверить должен другой проверяющий (правило четырёх глаз).</div>
+                )}
+                {owner && lx.can.verify && (
+                  <div className="alert alert-warn">Если проверите сами, утвердить слово сможет только другой владелец: проверка и утверждение — у разных людей.</div>
                 )}
                 {(lx.can.verify || lx.can.return) && (
                   <label className={styles.note}>
@@ -215,9 +238,7 @@ function LexemeBody({
               </>
             ) : (
               <p className="hint">
-                Проверяет проверяющий, утверждает владелец. {session.user.role === "editor"
-                  ? "Правка слова редактором появится на следующем шаге."
-                  : "Ваша роль может только просматривать."}
+                Проверяет проверяющий, утверждает владелец.{lx.can.edit ? "" : " Ваша роль может только просматривать."}
               </p>
             )}
           </div>
@@ -249,9 +270,19 @@ function decideHint(lx: DictLexeme, owner: boolean, flagged: number) {
     case "needs_review": return "Слово у редактора. После правки оно снова придёт на проверку.";
     case "verified":
       if (!owner) return "Проверено. Утверждает владелец.";
+      if (lx.can.own_verify) return "Это слово проверяли вы — утверждает другой человек (правило четырёх глаз).";
       return lx.can.approve ? "Утверждённое слово увидит ученик." : "Утвердить можно, когда нет открытых расхождений.";
     case "approved": return "Утверждено. Любая правка вернёт слово на проверку.";
     default: return "";
+  }
+}
+
+function editHint(lx: DictLexeme) {
+  switch (lx.review_status) {
+    case "needs_review": return "Слово вернули на доработку — исправьте отмеченное, и оно снова уйдёт проверяющему.";
+    case "verified": return "Слово проверено. Правка вернёт его проверяющему.";
+    case "approved": return "Слово утверждено. Правка вернёт его проверяющему, ученик не увидит его до нового утверждения.";
+    default: return "Переводы, пометы, порядок и объединение значений, варианты.";
   }
 }
 

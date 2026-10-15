@@ -1,9 +1,9 @@
-import { Body, Controller, Get, HttpCode, Inject, Param, ParseUUIDPipe, Post, Query, Req, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Inject, Param, ParseUUIDPipe, Post, Put, Query, Req, UseGuards } from "@nestjs/common";
 import type { Request } from "express";
 import { Actor, AuthGuard, Roles } from "../auth/auth.guard";
-import { DICT_APPROVE, DICT_VERIFY, REVIEW_READ } from "../auth/roles";
+import { DICT_APPROVE, DICT_EDIT, DICT_VERIFY, REVIEW_READ } from "../auth/roles";
 import { parse } from "../validation";
-import { BatchApproveIn, DictListQuery, ReviewIn } from "./dictionary.schemas";
+import { BatchApproveIn, DictListQuery, EditIn, ReviewIn } from "./dictionary.schemas";
 import { DictionaryService } from "./dictionary.service";
 
 type AuthedRequest = Request & { actor: Actor };
@@ -38,6 +38,13 @@ export class DictionaryController {
   @HttpCode(200)
   review(@Param("id", ParseUUIDPipe) id: string, @Body() body: unknown, @Req() req: AuthedRequest) {
     return this.dict.review(id, parse(ReviewIn, body), req.actor);
+  }
+
+  /** Правка слова (шаг 1б) — редактор и владелец; слово снова ждёт проверяющего. */
+  @Put("lexemes/:id")
+  @Roles(...DICT_EDIT)
+  edit(@Param("id", ParseUUIDPipe) id: string, @Body() body: unknown, @Req() req: AuthedRequest) {
+    return this.dict.edit(id, parse(EditIn, body), req.actor);
   }
 
   @Post("batch-approve")

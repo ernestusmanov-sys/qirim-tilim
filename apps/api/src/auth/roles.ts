@@ -9,6 +9,8 @@ export const REVIEW_DECIDE: StaffRole[] = ["owner", "editor", "reviewer"];
 /** Этап 3 (решения владельца 2026-10-15): «проверено» — проверяющий (и владелец), «утверждено» — только владелец. */
 export const DICT_VERIFY: StaffRole[] = ["owner", "reviewer"];
 export const DICT_APPROVE: StaffRole[] = ["owner"];
+/** Шаг 1б: править слово — редактор (и владелец); после правки слово снова ждёт проверяющего. */
+export const DICT_EDIT: StaffRole[] = ["owner", "editor"];
 
 /** Argon2id, параметры OWASP 2023 (19 MiB, t=2, p=1). algorithm 2 = Argon2id. */
 export const ARGON2_OPTIONS = { algorithm: 2, memoryCost: 19456, timeCost: 2, parallelism: 1 } as const;

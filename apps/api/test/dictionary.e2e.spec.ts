@@ -30,7 +30,7 @@ beforeAll(async () => {
   db = new Client({ connectionString: TEST_URL });
   await db.connect();
   const pw = await hash(PASSWORD, ARGON2_OPTIONS);
-  for (const [who, role] of [["reviewer", "reviewer"], ["owner", "owner"]]) {
+  for (const [who, role] of [["reviewer", "reviewer"], ["reviewer2", "reviewer"], ["owner", "owner"]]) {
     await db.query("INSERT INTO learn.users(email, password_hash, display_name, role) VALUES ($1, $2, $3, $4)",
       [`${who}@qirim.test`, pw, who, role]);
   }
@@ -38,8 +38,8 @@ beforeAll(async () => {
   const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
   app = mod.createNestApplication();
   await app.init();
-  for (const who of ["editor", "author", "reviewer", "owner"]) {
-    const email = ["reviewer", "owner"].includes(who) ? `${who}@qirim.test` : fx.users[who as "editor" | "author"].email;
+  for (const who of ["editor", "author", "reviewer", "reviewer2", "owner"]) {
+    const email = ["reviewer", "reviewer2", "owner"].includes(who) ? `${who}@qirim.test` : fx.users[who as "editor" | "author"].email;
     tokens[who] = (await http().post("/auth/staff/login").set("x-qirim-csrf", "1").send({ email, password: PASSWORD })).body.access_token;
   }
   // Слова: «агъланмакъ» и «агъыз» создаёт редактор, «агъач» — сам проверяющий (для правила четырёх глаз).
@@ -145,7 +145,7 @@ describe("утверждение", () => {
   });
 
   it("открытое расхождение не даёт утвердить — ни по одному, ни пакетом", async () => {
-    expect((await review("owner", ids.own, { action: "verify" })).status).toBe(200);    // владелец не принимал решение
+    expect((await review("reviewer2", ids.own, { action: "verify" })).status).toBe(200);  // не принимал решение
     await db.query("INSERT INTO lang.conflicts(lexeme_id, description) VALUES ($1, 'тест')", [ids.own]);
     const single = await review("owner", ids.own, { action: "approve" });
     expect(single.status).toBe(409);
@@ -181,5 +181,137 @@ describe("список и карточка", () => {
     expect(res.body.attestations.map((a: { src: string }) => a.src).sort()).toEqual(["KR", "RK", "RK"]);
     expect(res.body.revisions.length).toBeGreaterThan(8);
     expect(res.body.can).toMatchObject({ verify: false, return: false, approve: false });
+  });
+});
+
+const edit = (who: string, lexeme: string, body: object) =>
+  http().put(`/admin/dictionary/lexemes/${lexeme}`).set(as(who)).send(body);
+type Card = {
+  review_status: string;
+  variants: Array<{ id: string; text: string; variant_kind: string }>;
+  senses: Array<{ id: string; review_status: string; labels_raw: string[] | null;
+    translations: Array<{ id?: string; text: string; kind: string; review_status?: string }> }>;
+};
+const card = async (lexeme: string): Promise<Card> => (await http().get(`/admin/dictionary/lexemes/${lexeme}`).set(as("editor"))).body;
+const asInput = (lx: Card) => ({
+  senses: lx.senses.map((s) => ({ id: s.id, labels: s.labels_raw ?? [], translations: s.translations.map(({ id, text, kind }) => ({ id, text, kind })) })),
+  variants: lx.variants.map((v) => ({ id: v.id, text: v.text, kind: v.variant_kind })),
+});
+const attCount = async (lexeme: string) => Number((await one(`SELECT count(*) FROM lang.attestations a WHERE a.lexeme_id = $1
+  OR a.sense_id IN (SELECT id FROM lang.senses WHERE lexeme_id = $1)
+  OR a.translation_id IN (SELECT t.id FROM lang.translations t JOIN lang.senses s ON s.id = t.sense_id WHERE s.lexeme_id = $1)`, [lexeme])).count);
+
+describe("правка редактором (шаг 1б)", () => {
+  it("проверяющий и автор не правят", async () => {
+    const body = asInput(await card(ids.agyz));
+    expect((await edit("reviewer", ids.agyz, body)).status).toBe(403);
+    expect((await edit("author", ids.agyz, body)).status).toBe(403);
+  });
+
+  it("без изменений — ничего не пишется, статус прежний", async () => {
+    const res = await edit("editor", ids.agyz, asInput(await card(ids.agyz)));
+    expect(res.body).toEqual({ changed: 0, status: "needs_review" });
+  });
+
+  it("возвращённое: убрать перевод, добавить новый, помета, порядок, вариант → снова «импортировано»", async () => {
+    const lx = await card(ids.agyz);
+    const [rot, dulo] = lx.senses;
+    const before = await attCount(ids.agyz);
+    const res = await edit("editor", ids.agyz, {
+      note: "значение 2 — «жерло» убрал, добавил «ствол»; поставил первым",
+      senses: [
+        { id: dulo.id, translations: [...dulo.translations.filter((t) => t.text !== "жерло"), { text: "ствол", kind: "accepted" }] },
+        { id: rot.id, labels: ["анат."], translations: rot.translations },
+      ],
+      variants: [],
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe("imported");
+    const after = await card(ids.agyz);
+    expect(after.review_status).toBe("imported");
+    expect(after.senses.map((s) => s.translations.map((t) => t.text).sort())).toEqual([["дуло", "ствол"], ["рот", "уста"]]);
+    expect(after.senses.map((s) => s.review_status)).toEqual(["imported", "imported"]);
+    expect(after.senses[1].labels_raw).toEqual(["анат."]);
+    expect(after.variants).toEqual([]);
+    expect(await attCount(ids.agyz)).toBe(before);                 // свидетельства не потерялись
+    expect(await one("SELECT action FROM lang.review_actions WHERE lexeme_id = $1 ORDER BY created_at DESC LIMIT 1", [ids.agyz]))
+      .toEqual({ action: "edit" });
+    const deleted = await one(`SELECT old_value->>'text' AS text FROM ops.revisions WHERE entity_table = 'lang.translations' AND new_value IS NULL`);
+    expect(deleted.text).toBe("жерло");
+  });
+
+  it("значение со свидетельствами молча не удалить — только объединить; при объединении свидетельства переходят", async () => {
+    const lx = await card(ids.agyz);
+    const [dulo, rot] = lx.senses;
+    const drop = await edit("editor", ids.agyz, { senses: [{ id: dulo.id, translations: dulo.translations }] });
+    expect(drop.status).toBe(400);
+    expect(drop.body.message).toMatch(/объедините/);
+    const before = await attCount(ids.agyz);
+    const merged = await edit("editor", ids.agyz, {
+      senses: [{ id: dulo.id, merged_from: [rot.id], translations: [...dulo.translations, ...rot.translations] }],
+    });
+    expect(merged.status).toBe(200);
+    const after = await card(ids.agyz);
+    expect(after.senses).toHaveLength(1);
+    expect(after.senses[0].translations).toHaveLength(4);
+    expect(await attCount(ids.agyz)).toBe(before);
+    expect(Number((await one("SELECT count(*) FROM lang.attestations WHERE sense_id = $1", [rot.id])).count)).toBe(0);
+  });
+
+  it("чужие id, дубли и значение без перевода отвергаются", async () => {
+    const lx = await card(ids.agyz);
+    const other = await card(ids.clean);
+    const s = lx.senses[0];
+    expect((await edit("editor", ids.agyz, { senses: [{ id: other.senses[0].id, translations: [{ text: "x" }] }] })).status).toBe(400);
+    expect((await edit("editor", ids.agyz, { senses: [{ id: s.id, translations: [...s.translations, { text: "дуло" }] }] })).status).toBe(400);
+    expect((await edit("editor", ids.agyz, { senses: [{ id: s.id, translations: [] }] })).status).toBe(400);
+  });
+
+  it("правка утверждённого возвращает его к проверяющему", async () => {
+    const lx = await card(ids.clean);
+    expect(lx.review_status).toBe("approved");
+    const body = asInput(lx);
+    body.senses[0].translations.push({ id: undefined, text: "новый перевод", kind: "extra" });
+    const res = await edit("editor", ids.clean, body);
+    expect(res.status).toBe(200);
+    const after = await card(ids.clean);
+    expect(after.review_status).toBe("imported");
+    const statuses = after.senses.flatMap((s) => [s.review_status, ...s.translations.map((t) => t.review_status)]);
+    expect(new Set(statuses)).toEqual(new Set(["imported"]));
+  });
+});
+
+describe("четыре глаза на правке и утверждении", () => {
+  it("кто правил — не проверяет", async () => {
+    const body = asInput(await card(ids.agyz));
+    body.senses[0].labels = ["анат."];
+    expect((await edit("owner", ids.agyz, body)).status).toBe(200);
+    const res = await review("owner", ids.agyz, { action: "verify" });
+    expect(res.status).toBe(403);
+    expect(res.body.message).toMatch(/правили вы/);
+    expect((await http().get(`/admin/dictionary/lexemes/${ids.agyz}`).set(as("owner"))).body.can)
+      .toMatchObject({ verify: false, own_edit: true });
+    expect((await review("reviewer", ids.agyz, { action: "verify" })).status).toBe(200);
+    expect((await review("owner", ids.agyz, { action: "approve" })).status).toBe(200);   // проверял другой
+  });
+
+  it("кто проверил — не утверждает (владелец в обеих ролях), ни через API, ни в базе", async () => {
+    expect((await review("owner", ids.clean, { action: "verify" })).status).toBe(200);
+    const res = await review("owner", ids.clean, { action: "approve" });
+    expect(res.status).toBe(403);
+    expect(res.body.message).toMatch(/проверяли вы/);
+    expect((await http().get(`/admin/dictionary/lexemes/${ids.clean}`).set(as("owner"))).body.can)
+      .toMatchObject({ approve: false, own_verify: true });
+    const batch = await http().post("/admin/dictionary/batch-approve").set(as("owner")).send({ lexeme_ids: [ids.clean] });
+    expect(batch.body).toMatchObject({ approved: 0, failed: 1 });
+    const ownerId = (await one("SELECT id FROM learn.users WHERE email = 'owner@qirim.test'")).id;
+    await db.query("BEGIN");
+    try {
+      await db.query("SELECT set_config('app.actor_type', 'human', true), set_config('app.actor_id', $1, true)", [ownerId]);
+      await expect(db.query("UPDATE lang.lexemes SET review_status = 'approved' WHERE id = $1", [ids.clean]))
+        .rejects.toMatchObject({ code: "42501", message: "Утверждает не тот, кто проверял (четыре глаза)" });
+    } finally {
+      await db.query("ROLLBACK");
+    }
   });
 });

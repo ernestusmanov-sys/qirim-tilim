@@ -209,7 +209,7 @@ export interface DictPage {
   items: DictItem[];
 }
 
-export type ReviewAction = "verify" | "return" | "approve";
+export type ReviewAction = "verify" | "return" | "approve" | "edit";
 
 export interface DictSense {
   id: string;
@@ -259,10 +259,25 @@ export interface DictLexeme {
   attestations: DictAttestation[];
   reviews: Array<{ id: string; action: ReviewAction; sense_ids: string[] | null; note: string | null; in_batch: boolean; created_at: string; by: string }>;
   revisions: DictRevision[];
-  can: { verify: boolean; return: boolean; approve: boolean; own_decision: boolean };
+  can: { verify: boolean; return: boolean; approve: boolean; edit: boolean; own_decision: boolean; own_edit: boolean; own_verify: boolean };
 }
 
 export type ReviewInput =
   | { action: "verify"; note?: string | null }
   | { action: "return"; note: string; sense_ids?: string[] }
   | { action: "approve"; note?: string | null };
+
+export type TranslationKind = "primary" | "accepted" | "extra";
+
+/** Правка слова (шаг 1б) — apps/api/src/dictionary/dictionary.schemas.ts, EditIn. */
+export interface EditInput {
+  senses: Array<{
+    id?: string;
+    merged_from: string[];
+    labels: string[];
+    government_ru: string | null;
+    translations: Array<{ id?: string; text: string; kind: TranslationKind }>;
+  }>;
+  variants: Array<{ id?: string; text: string; kind: VariantKind }>;
+  note: string | null;
+}
