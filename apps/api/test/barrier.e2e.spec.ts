@@ -9,6 +9,7 @@ import { Fixture, seed, TEST_URL } from "./fixtures";
 let fx: Fixture;
 let db: Client;
 let reviewer: string;
+let owner: string;
 
 beforeAll(async () => {
   await migrate(TEST_URL, false, () => undefined);
@@ -17,6 +18,8 @@ beforeAll(async () => {
   await db.connect();
   reviewer = (await db.query(
     "INSERT INTO learn.users(email, display_name, role) VALUES ('reviewer@qirim.test', 'Проверяющий', 'reviewer') RETURNING id")).rows[0].id;
+  owner = (await db.query(
+    "INSERT INTO learn.users(email, display_name, role) VALUES ('owner@qirim.test', 'Владелец', 'owner') RETURNING id")).rows[0].id;
 });
 
 afterAll(async () => {
@@ -57,11 +60,12 @@ describe("утверждение языковых данных", () => {
     }
   });
 
-  it("разрешено проверяющему и редактору", async () => {
+  it("«проверено» — проверяющему и редактору; «утверждено» — только владельцу (0009)", async () => {
     for (const who of [reviewer, fx.users.editor.id]) {
-      const r = await as({ type: "human", id: who }, insertLexeme("approved"));
-      expect(r.rowCount).toBe(1);
+      expect((await as({ type: "human", id: who }, insertLexeme("verified"))).rowCount).toBe(1);
+      await expect(as({ type: "human", id: who }, insertLexeme("approved"))).rejects.toMatchObject({ code: "42501" });
     }
+    expect((await as({ type: "human", id: owner }, insertLexeme("approved"))).rowCount).toBe(1);
   });
 
   it("черновики и импортированное барьер не трогает — их пишут импорт и решения редактора", async () => {
@@ -73,7 +77,8 @@ describe("утверждение языковых данных", () => {
   it("нельзя ни перевести строку в «утверждено», ни изменить уже утверждённую не тем актором", async () => {
     await db.query("BEGIN");
     try {
-      await db.query("SELECT set_config('app.actor_type', 'human', true), set_config('app.actor_id', $1, true)", [reviewer]);
+      // Утверждённое создаёт владелец (0009); дальше тот же сеанс «становится AI».
+      await db.query("SELECT set_config('app.actor_type', 'human', true), set_config('app.actor_id', $1, true)", [owner]);
       const lex = (await db.query(insertLexeme("imported", "барьер-1"))).rows[0].id;
       const approved = (await db.query(insertLexeme("approved", "барьер-2"))).rows[0].id;
       const sense = (await db.query(
@@ -91,7 +96,7 @@ describe("утверждение языковых данных", () => {
         await expect(db.query(sql, [id])).rejects.toMatchObject({ code: "42501" });
         await db.query("ROLLBACK TO SAVEPOINT s");
       }
-      // Контроль: тот же UPDATE от проверяющего проходит — значит, отказ выше дал именно барьер.
+      // Контроль: тот же UPDATE от владельца проходит — значит, отказ выше дал именно барьер.
       expect((await db.query("UPDATE lang.lexemes SET lemma_cyrillic = 'правка' WHERE id = $1", [approved])).rowCount).toBe(1);
     } finally {
       await db.query("ROLLBACK");

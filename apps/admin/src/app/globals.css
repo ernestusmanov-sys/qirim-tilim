@@ -35,6 +35,14 @@
   --tier-f-fg: #45306a;
   --tier-c-bg: #fbe8cf;
   --tier-c-fg: #6e3f00;
+  --st-imported-bg: #eceae4;
+  --st-imported-fg: #3a3f45;
+  --st-review-bg: #fbe8cf;
+  --st-review-fg: #6e3f00;
+  --st-verified-bg: #dce8f2;
+  --st-verified-fg: #163f5e;
+  --st-approved-bg: #dcefe2;
+  --st-approved-fg: #1d5a33;
   --radius: 8px;
   --font-sans: var(--font-plex-sans), system-ui, sans-serif;
   --font-mono: var(--font-plex-mono), ui-monospace, monospace;
@@ -256,4 +264,58 @@ textarea.field {
   padding: 32px;
   color: var(--muted);
   font-size: 14px;
+}
+
+/* ---------- статусы слова (этап 3) ---------- */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 9px;
+  border-radius: 10px;
+  white-space: nowrap;
+}
+
+.pill::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.8;
+}
+
+.st-draft,
+.st-imported {
+  background: var(--st-imported-bg);
+  color: var(--st-imported-fg);
+}
+
+.st-needs_review {
+  background: var(--st-review-bg);
+  color: var(--st-review-fg);
+}
+
+.st-verified {
+  background: var(--st-verified-bg);
+  color: var(--st-verified-fg);
+}
+
+.st-approved {
+  background: var(--st-approved-bg);
+  color: var(--st-approved-fg);
+}
+
+.btn-ok {
+  background: var(--ok);
+  border-color: var(--ok);
+  color: #fff;
+  font-weight: 600;
+}
+
+.btn-warn {
+  border-color: var(--warn-border);
+  color: var(--warn);
 }

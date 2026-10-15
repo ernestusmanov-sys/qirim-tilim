@@ -2,7 +2,8 @@
 
 import { clearSession, currentSession, saveSession } from "./session";
 import type {
-  BatchResult, DecisionInput, DecisionResult, GroupCard, LexemeHit, LoginResponse, QueuePage, SummaryRow,
+  BatchResult, DecisionInput, DecisionResult, DictLexeme, DictPage, DictSummary, GroupCard, LexemeHit, LoginResponse,
+  QueuePage, ReviewInput, SummaryRow,
 } from "./types";
 
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3000").replace(/\/$/, "");
@@ -159,4 +160,24 @@ export const api = {
   batchConfirm: (groupIds: string[]) =>
     request<BatchResult>("/admin/review/batch-confirm", { method: "POST", body: JSON.stringify({ group_ids: groupIds }) }),
   lexemes: (q: string) => request<LexemeHit[]>(`/admin/lexemes${qs({ q })}`),
+
+  // «Словарь» — этап 3, шаг 1
+  dictSummary: () => request<DictSummary>("/admin/dictionary/summary"),
+  dictList: (f: DictFilters) => request<DictPage>(`/admin/dictionary/lexemes${qs({ ...f })}`),
+  dictLexeme: (id: string) => request<DictLexeme>(`/admin/dictionary/lexemes/${encodeURIComponent(id)}`),
+  dictReview: (id: string, body: ReviewInput) =>
+    request<{ status: string }>(`/admin/dictionary/lexemes/${encodeURIComponent(id)}/review`, { method: "POST", body: JSON.stringify(body) }),
+  dictBatchApprove: (ids: string[]) =>
+    request<{ approved: number; failed: number; results: Array<{ lexeme_id: string; ok: boolean; error?: string }> }>(
+      "/admin/dictionary/batch-approve", { method: "POST", body: JSON.stringify({ lexeme_ids: ids }) }),
 };
+
+export interface DictFilters {
+  status?: string;
+  kind?: string;
+  source?: string;
+  letter?: string;
+  q?: string;
+  limit?: number;
+  offset?: number;
+}

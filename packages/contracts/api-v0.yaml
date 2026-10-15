@@ -17,6 +17,7 @@ tags:
   - name: sync
   - name: admin-import
   - name: admin-review
+  - name: admin-dictionary
   - name: admin-content
   - name: analytics
 
@@ -414,6 +415,133 @@ paths:
                         lexeme_ids: { type: array, items: { type: string, format: uuid } }
                         error: { type: string }
 
+  # «Словарь» — проверка и утверждение слов (14-stage3-plan.md, шаг 1; решения владельца 2026-10-15):
+  # imported → verified (проверяющий, не автор решения в очереди) → approved (только владелец).
+  /admin/dictionary/summary:
+    get:
+      tags: [admin-dictionary]
+      security: [{ bearerAuth: [] }]
+      summary: Number of Crimean Tatar lexemes per review status
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  imported: { type: integer }
+                  needs_review: { type: integer }
+                  verified: { type: integer }
+                  approved: { type: integer }
+                  draft: { type: integer }
+
+  /admin/dictionary/lexemes:
+    get:
+      tags: [admin-dictionary]
+      security: [{ bearerAuth: [] }]
+      summary: Dictionary list (owner, editor, reviewer, author, analyst may read)
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [imported, needs_review, verified, approved, all], default: imported } }
+        - { name: kind, in: query, schema: { type: string, enum: [word, compound, idiom, proverb, saying, speech_formula, term] } }
+        - { name: source, in: query, schema: { type: string, enum: [KR, RK, TS, FS, UR, SC, ET] } }
+        - { name: letter, in: query, schema: { type: string }, description: "first letter; к excludes къ, г excludes гъ, н excludes нъ, д excludes дж" }
+        - { name: q, in: query, schema: { type: string }, description: spelling prefix or Russian translation }
+        - { name: decided_by, in: query, schema: { type: string, format: uuid }, description: who created or merged the lexeme in the queue }
+        - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 200 } }
+        - { name: offset, in: query, schema: { type: integer, default: 0 } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total: { type: integer }
+                  items: { type: array, items: { $ref: '#/components/schemas/DictLexemeRow' } }
+
+  /admin/dictionary/lexemes/{lexemeId}:
+    get:
+      tags: [admin-dictionary]
+      security: [{ bearerAuth: [] }]
+      summary: >
+        Lexeme card — variants, senses with translations, attestations, review actions, ops.revisions history,
+        and `can` (which review actions the current staff member may take).
+      parameters:
+        - { name: lexemeId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: OK }
+        '404': { description: Not found }
+
+  /admin/dictionary/lexemes/{lexemeId}/review:
+    post:
+      tags: [admin-dictionary]
+      security: [{ bearerAuth: [] }]
+      summary: >
+        verify (reviewer or owner; not the person who decided the lexeme in the queue), return (reviewer or owner;
+        note required; optional sense_ids returns only those senses) or approve (owner only; verified, no open conflicts).
+      parameters:
+        - { name: lexemeId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string, enum: [verify, return, approve] }
+                note: { type: string, maxLength: 2000, nullable: true }
+                sense_ids: { type: array, maxItems: 60, items: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  review_action_id: { type: string, format: uuid }
+                  status: { $ref: '#/components/schemas/LexemeStatus' }
+        '400': { description: 'Invalid payload; return without a note; a sense from another lexeme' }
+        '403': { description: 'Role may not take this action, or four-eyes rule (own queue decision)' }
+        '409': { description: 'Wrong status for the action, returned senses still open, or open conflicts' }
+
+  /admin/dictionary/batch-approve:
+    post:
+      tags: [admin-dictionary]
+      security: [{ bearerAuth: [] }]
+      summary: Owner approves verified lexemes without open conflicts; each one in its own transaction
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lexeme_ids]
+              properties:
+                lexeme_ids: { type: array, minItems: 1, maxItems: 200, items: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Per-lexeme result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  approved: { type: integer }
+                  failed: { type: integer }
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        lexeme_id: { type: string, format: uuid }
+                        ok: { type: boolean }
+                        error: { type: string }
+        '403': { description: 'Only the owner approves' }
+
   /admin/lexemes:
     get:
       tags: [admin-review]
@@ -536,6 +664,24 @@ components:
     ReviewStatus:
       type: string
       enum: [pending, postponed, decided, rejected, translation_only]
+    LexemeStatus:
+      type: string
+      enum: [draft, imported, needs_review, verified, approved]
+    DictLexemeRow:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        lemma: { type: string }
+        lexeme_kind: { type: string }
+        homonym_index: { type: integer, nullable: true }
+        review_status: { $ref: '#/components/schemas/LexemeStatus' }
+        sense_count: { type: integer }
+        returned_senses: { type: integer }
+        senses_preview: { type: string, nullable: true }
+        sources: { type: array, nullable: true, items: { type: string } }
+        open_conflicts: { type: integer }
+        decided: { type: object, nullable: true, description: 'queue decision that created the lexeme: by, by_id, at, in_batch, group_id' }
+        last_review: { type: object, nullable: true, description: 'latest review action: action, by, at' }
     ReviewGroupRow:
       type: object
       properties:

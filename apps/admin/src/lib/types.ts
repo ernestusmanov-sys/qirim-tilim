@@ -168,3 +168,101 @@ export interface BatchResult {
   failed: number;
   results: Array<{ group_id: string; ok: boolean; lexeme_ids?: string[]; error?: string }>;
 }
+
+// ---------------------------------------------------------------- «Словарь» (этап 3, шаг 1)
+
+export type LexemeStatus = "draft" | "imported" | "needs_review" | "verified" | "approved";
+
+export interface DictSummary {
+  draft: number;
+  imported: number;
+  needs_review: number;
+  verified: number;
+  approved: number;
+}
+
+export interface Decided {
+  by: string;
+  by_id: string;
+  at: string;
+  in_batch: boolean;
+  group_id: string;
+}
+
+export interface DictItem {
+  id: string;
+  lemma: string;
+  lexeme_kind: LexemeKind;
+  homonym_index: number | null;
+  review_status: LexemeStatus;
+  sense_count: number;
+  returned_senses: number;
+  senses_preview: string | null;
+  sources: SourceCode[] | null;
+  open_conflicts: number;
+  decided: Decided | null;
+  last_review: { action: ReviewAction; by: string; at: string } | null;
+}
+
+export interface DictPage {
+  total: number;
+  items: DictItem[];
+}
+
+export type ReviewAction = "verify" | "return" | "approve";
+
+export interface DictSense {
+  id: string;
+  sense_order: number;
+  gloss_ru: string | null;
+  government_ru: string | null;
+  labels_raw: string[] | null;
+  review_status: LexemeStatus;
+  translations: Array<{ id: string; text: string; kind: string; review_status: LexemeStatus }>;
+}
+
+export interface DictAttestation {
+  id: string;
+  lexeme_id: string | null;
+  sense_id: string | null;
+  translation_id: string | null;
+  src: SourceCode | null;
+  source: string;
+  entry_id: string | null;
+  headword_raw: string | null;
+  location: string | null;
+  parse_status: string | null;
+}
+
+export interface DictRevision {
+  entity_table: string;
+  entity_id: string;
+  version: number;
+  actor_type: string;
+  changed_at: string;
+  old_value: Record<string, unknown> | null;
+  new_value: Record<string, unknown> | null;
+  by: string | null;
+}
+
+export interface DictLexeme {
+  id: string;
+  lemma: string;
+  lexeme_kind: LexemeKind;
+  homonym_index: number | null;
+  grammar_note: string | null;
+  review_status: LexemeStatus;
+  open_conflicts: number;
+  decided: Decided | null;
+  variants: Array<{ id: string; text: string; variant_kind: VariantKind; review_status: LexemeStatus }>;
+  senses: DictSense[];
+  attestations: DictAttestation[];
+  reviews: Array<{ id: string; action: ReviewAction; sense_ids: string[] | null; note: string | null; in_batch: boolean; created_at: string; by: string }>;
+  revisions: DictRevision[];
+  can: { verify: boolean; return: boolean; approve: boolean; own_decision: boolean };
+}
+
+export type ReviewInput =
+  | { action: "verify"; note?: string | null }
+  | { action: "return"; note: string; sense_ids?: string[] }
+  | { action: "approve"; note?: string | null };

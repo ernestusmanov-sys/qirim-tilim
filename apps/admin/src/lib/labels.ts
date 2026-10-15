@@ -1,4 +1,4 @@
-import type { GroupStatus, LexemeKind, SourceCode, StaffRole, Tier } from "./types";
+import type { GroupStatus, LexemeKind, LexemeStatus, SourceCode, StaffRole, Tier } from "./types";
 
 /** Уровни очереди (13-stage2-plan.md). В API — латиница, на экране — буквы из плана. */
 export const TIERS: Array<{ code: Tier; letter: string; label: string }> = [
@@ -83,3 +83,19 @@ export const canDecide = (r: StaffRole | undefined) => r === "owner" || r === "e
 export const LETTERS = "а б в г гъ д дж е ё ж з и й к къ л м н нъ о п р с т у ф х ц ч ш щ ы э ю я".split(" ");
 
 export const formatNumber = (n: number) => n.toLocaleString("ru-RU");
+
+/** Статусы слова (раздел 7 ТЗ) — как в макете этапа 3. */
+export const LEXEME_STATUSES: Array<{ code: Exclude<LexemeStatus, "draft">; label: string; hint: string }> = [
+  { code: "imported", label: "Импортировано", hint: "ждут проверяющего" },
+  { code: "needs_review", label: "Требует проверки", hint: "вернули редактору" },
+  { code: "verified", label: "Проверено", hint: "ждут владельца" },
+  { code: "approved", label: "Утверждено", hint: "видны ученику" },
+];
+
+export const lexemeStatusLabel = (s: LexemeStatus) =>
+  LEXEME_STATUSES.find((x) => x.code === s)?.label ?? (s === "draft" ? "Черновик" : s);
+
+export const REVIEW_ACTIONS: Record<string, string> = { verify: "Проверено", return: "Возвращено", approve: "Утверждено" };
+
+export const formatDate = (iso: string) =>
+  new Date(iso).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });

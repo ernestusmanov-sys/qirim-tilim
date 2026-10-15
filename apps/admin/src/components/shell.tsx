@@ -8,10 +8,10 @@ import { roleLabel } from "@/lib/labels";
 import { useSession, type Session } from "@/lib/session";
 import styles from "./shell.module.css";
 
-/** Разделы из макета. Пока работает только «Очередь» — остальные появятся на следующих этапах. */
+/** Разделы из макета. Неактивные появятся на следующих шагах этапа 3. */
 const NAV = [
   { href: "/", label: "Очередь", ready: true },
-  { href: "#", label: "Словарь", ready: false },
+  { href: "/dictionary", label: "Словарь", ready: true },
   { href: "#", label: "Источники", ready: false },
   { href: "#", label: "Расхождения", ready: false },
   { href: "#", label: "Журнал решений", ready: false },
@@ -56,7 +56,7 @@ export function Shell({ children }: { children: (session: Session) => ReactNode 
         <nav className={styles.nav} aria-label="Разделы">
           {NAV.map((n) =>
             n.ready ? (
-              <Link key={n.label} href={n.href} className={pathname === "/" || pathname.startsWith("/groups") ? styles.active : undefined}>
+              <Link key={n.label} href={n.href} className={isActive(n.href, pathname) ? styles.active : undefined}>
                 {n.label}
               </Link>
             ) : (
@@ -85,4 +85,9 @@ export function Shell({ children }: { children: (session: Session) => ReactNode 
       {session ? children(session) : <p className="loading">Загрузка…</p>}
     </div>
   );
+}
+
+/** «Очередь» — главная и карточки групп; остальные разделы — по префиксу адреса. */
+function isActive(href: string, pathname: string) {
+  return href === "/" ? pathname === "/" || pathname.startsWith("/groups") : pathname.startsWith(href);
 }
