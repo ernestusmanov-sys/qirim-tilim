@@ -1,5 +1,5 @@
 import type {
-  ConflictRule, GroupStatus, JournalAction, LexemeKind, LexemeStatus, Resolution, RightsStatus, SourceCode, SourceRole, StaffRole, Tier,
+  ConflictRule, GroupStatus, JournalAction, LessonStatus, LexemeKind, LexemeStatus, Resolution, RightsStatus, SourceCode, SourceRole, StaffRole, Tier,
 } from "./types";
 
 /** Уровни очереди (13-stage2-plan.md). В API — латиница, на экране — буквы из плана. */
@@ -149,3 +149,11 @@ export const JOURNAL_ACTIONS: Record<JournalAction, string> = {
 export const PERIODS: Array<{ code: string; label: string }> = [
   { code: "today", label: "За сегодня" }, { code: "week", label: "За неделю" }, { code: "month", label: "За месяц" }, { code: "all", label: "За всё время" },
 ];
+
+// ---------------------------------------------------------------- «Курс»
+
+export const LESSON_STATUSES: Record<LessonStatus, { label: string; pill: string }> = {
+  draft: { label: "Черновик", pill: "st-draft" },
+  in_review: { label: "На проверке", pill: "st-needs_review" },
+  reviewed: { label: "Проверено", pill: "st-verified" },
+};

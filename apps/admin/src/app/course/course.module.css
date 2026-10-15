@@ -1,0 +1,296 @@
+/* «Курс» — макет этапа 4 (вкладка «Курс»): дерево слева, тема и её уроки справа. */
+.main {
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 28px 32px 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.h1 {
+  margin: 0;
+  font-size: 26px;
+}
+
+.h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.lead {
+  margin: 0;
+  color: var(--muted);
+  max-width: 860px;
+}
+
+.blockH {
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: var(--muted);
+}
+
+.pad {
+  padding: 16px 18px;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 360px) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+/* ---------- дерево ---------- */
+.tree {
+  padding: 8px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
+}
+
+.level + .level {
+  border-top: 1px solid var(--chip);
+  padding-top: 6px;
+}
+
+.section {
+  padding-left: 14px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  min-height: 34px;
+}
+
+.topic {
+  width: 100%;
+  margin-left: 14px;
+  width: calc(100% - 14px);
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.topic:hover {
+  background: var(--surface-muted);
+}
+
+.topic[aria-current="true"] {
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+
+.kind {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted);
+  min-width: 52px;
+}
+
+.grow {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tools {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.icon {
+  min-width: 30px;
+  padding: 0 6px;
+  justify-content: center;
+}
+
+.add {
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  padding: 4px 10px;
+  text-align: left;
+}
+
+.add:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.indent {
+  margin-left: 14px;
+}
+
+/* ---------- тема и уроки ---------- */
+.right {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.topicHead {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.titleRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.goal {
+  font-size: 15px;
+  line-height: 1.5;
+  border-left: 3px solid var(--accent-border);
+  padding-left: 10px;
+}
+
+.lessons {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.lessons > li {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  gap: 6px 12px;
+  align-items: center;
+  padding: 12px 16px;
+  border-top: 1px solid var(--chip);
+}
+
+.lessons > li:first-child {
+  border-top: 0;
+}
+
+.dragging {
+  opacity: 0.5;
+}
+
+.dropTarget {
+  box-shadow: inset 0 3px 0 var(--accent);
+}
+
+.grip {
+  color: var(--muted);
+  cursor: grab;
+  user-select: none;
+  font-size: 16px;
+}
+
+.lesson {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.lessonTitle {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.hidden {
+  background: var(--surface-muted);
+  color: var(--muted);
+  border: 1px dashed var(--border-strong);
+}
+
+.acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+  align-items: center;
+}
+
+.moveSel {
+  width: auto;
+  height: 30px;
+  font-size: 13px;
+  max-width: 220px;
+}
+
+.empty {
+  padding: 16px;
+}
+
+/* ---------- окно формы ---------- */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgb(0 0 0 / 0.35);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: max(60px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 16px max(16px, env(safe-area-inset-left, 0px));
+  z-index: 50;
+}
+
+.dialog {
+  width: min(520px, 100%);
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+}
+
+.dialogBtns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (max-width: 1000px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .main {
+    padding: 20px 16px 40px;
+  }
+  .lessons > li {
+    grid-template-columns: 22px minmax(0, 1fr);
+  }
+  .acts {
+    grid-column: 2 / 3;
+    justify-content: flex-start;
+  }
+}

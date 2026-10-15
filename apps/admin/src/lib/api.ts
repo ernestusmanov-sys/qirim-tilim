@@ -2,7 +2,7 @@
 
 import { clearSession, currentSession, saveSession } from "./session";
 import type {
-  BatchResult, ConflictDetail, ConflictPage, ConflictSummary, DecisionInput, DecisionResult, DictLexeme, DictPage, DictSummary,
+  BatchResult, ConflictDetail, CourseTree, ConflictPage, ConflictSummary, DecisionInput, DecisionResult, DictLexeme, DictPage, DictSummary,
   EditInput, GroupCard, JournalPage, ResolveInput, SourceEntryView, SourceItem, SourceLegalInput, LexemeHit, LoginResponse,
   QueuePage, ReviewInput, SummaryRow,
 } from "./types";
@@ -170,6 +170,16 @@ export const api = {
     request<{ status: string }>(`/admin/dictionary/lexemes/${encodeURIComponent(id)}/review`, { method: "POST", body: JSON.stringify(body) }),
   dictEdit: (id: string, body: EditInput) =>
     request<{ changed: number; status: string }>(`/admin/dictionary/lexemes/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
+  course: () => request<CourseTree>("/admin/course"),
+  courseCreate: (kind: "sections" | "topics" | "lessons", body: Record<string, unknown>) =>
+    request<{ id: string }>(`/admin/course/${kind}`, { method: "POST", body: JSON.stringify(body) }),
+  coursePatch: (kind: "sections" | "topics" | "lessons", id: string, body: Record<string, unknown>) =>
+    request<{ changed: number }>(`/admin/course/${kind}/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) }),
+  courseMove: (kind: "sections" | "topics" | "lessons", id: string, body: Record<string, unknown>) =>
+    request<{ order: number }>(`/admin/course/${kind}/${encodeURIComponent(id)}/move`, { method: "POST", body: JSON.stringify(body) }),
+  courseDelete: (kind: "sections" | "topics", id: string) =>
+    request<{ deleted: boolean }>(`/admin/course/${kind}/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  lessonCopy: (id: string) => request<{ id: string; blocks: number }>(`/admin/course/lessons/${encodeURIComponent(id)}/copy`, { method: "POST" }),
   journal: (f: { actor?: string; action?: string; lexeme?: string; period?: string; limit?: number; offset?: number }) =>
     request<JournalPage>(`/admin/journal${qs({ ...f })}`),
   journalActors: () => request<Array<{ id: string; name: string; role: string }>>("/admin/journal/actors"),

@@ -11,6 +11,8 @@ export const DICT_VERIFY: StaffRole[] = ["owner", "reviewer"];
 export const DICT_APPROVE: StaffRole[] = ["owner"];
 /** Шаг 1б: править слово — редактор (и владелец); после правки слово снова ждёт проверяющего. */
 export const DICT_EDIT: StaffRole[] = ["owner", "editor"];
+/** Этап 4: курс и уроки — пишут автор (черновики), редактор, владелец (решение владельца 3). */
+export const CONTENT_WRITE: StaffRole[] = ["owner", "editor", "author"];
 
 /** Argon2id, параметры OWASP 2023 (19 MiB, t=2, p=1). algorithm 2 = Argon2id. */
 export const ARGON2_OPTIONS = { algorithm: 2, memoryCost: 19456, timeCost: 2, parallelism: 1 } as const;

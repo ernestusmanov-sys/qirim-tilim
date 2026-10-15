@@ -421,3 +421,25 @@ export interface JournalPage {
   total: number;
   items: JournalItem[];
 }
+
+// ---------------------------------------------------------------- «Курс» (этап 4, шаг 1)
+
+export type LessonStatus = "draft" | "in_review" | "reviewed";
+
+export interface CourseLesson {
+  id: string;
+  title: string;
+  goal: string | null;
+  order: number;
+  status: LessonStatus;
+  is_hidden: boolean;
+  copied_from: string | null;
+  updated_at: string;
+  blocks: number;
+  created_by: string | null;
+  updated_by: string | null;
+}
+export interface CourseTopic { id: string; title: string; goal: string | null; order: number; lessons: CourseLesson[] }
+export interface CourseSection { id: string; title: string; order: number; topics: CourseTopic[] }
+export interface CourseLevel { id: string; code: string; title: string | null; order: number; sections: CourseSection[] }
+export interface CourseTree { id: string; title: string; description: string | null; levels: CourseLevel[] }

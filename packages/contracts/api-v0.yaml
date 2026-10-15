@@ -815,6 +815,154 @@ paths:
       responses:
         '202': { description: Suggestions queued for review }
 
+  # «Курс» (15-stage4-plan.md, шаг 1): дерево курс → уровень → раздел → тема → урок. Пишут автор,
+  # редактор, владелец; каждая правка — в ops.revisions; урок не удаляется, а скрывается.
+  /admin/course:
+    get:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: The course tree — levels, sections, topics (with CEFR goal) and lessons (status, hidden, goal, block count)
+      responses:
+        '200': { description: OK }
+
+  /admin/course/sections:
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Add a section at the end of a level
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [level_id, title], properties: { level_id: { type: string, format: uuid }, title: { type: string, maxLength: 200 } } } } }
+      responses:
+        '201': { description: 'Created — { id }' }
+        '400': { description: Invalid payload or unknown level }
+
+  /admin/course/sections/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Rename a section
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [title], properties: { title: { type: string, maxLength: 200 } } } } }
+      responses:
+        '200': { description: 'OK — { changed }' }
+    delete:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Delete an empty section
+      responses:
+        '200': { description: Deleted }
+        '409': { description: The section still has topics }
+
+  /admin/course/sections/{id}/move:
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Move a section to a 0-based position within its level
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [position], properties: { position: { type: integer, minimum: 0 } } } } }
+      responses:
+        '200': { description: 'OK — { order }' }
+
+  /admin/course/topics:
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Add a topic (a communicative situation, optional CEFR goal) at the end of a section
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [section_id, title], properties: { section_id: { type: string, format: uuid }, title: { type: string, maxLength: 200 }, goal: { type: string, maxLength: 500, nullable: true } } } } }
+      responses:
+        '201': { description: 'Created — { id }' }
+
+  /admin/course/topics/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Edit a topic's title or goal
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { title: { type: string, maxLength: 200 }, goal: { type: string, maxLength: 500, nullable: true } } } } }
+      responses:
+        '200': { description: 'OK — { changed }' }
+    delete:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Delete an empty topic (lessons are never deleted — move or hide them)
+      responses:
+        '200': { description: Deleted }
+        '409': { description: The topic still has lessons }
+
+  /admin/course/topics/{id}/move:
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Move a topic to a section of the same course at a 0-based position
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [section_id, position], properties: { section_id: { type: string, format: uuid }, position: { type: integer, minimum: 0 } } } } }
+      responses:
+        '200': { description: 'OK — { order }' }
+
+  /admin/course/lessons:
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Add a draft lesson at the end of a topic
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [topic_id, title], properties: { topic_id: { type: string, format: uuid }, title: { type: string, maxLength: 200 }, goal: { type: string, maxLength: 500, nullable: true } } } } }
+      responses:
+        '201': { description: 'Created — { id }' }
+
+  /admin/course/lessons/{id}:
+    patch:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: >
+        Edit a lesson's title, goal or hidden flag. A title or goal change on a lesson in review or reviewed
+        sends it back to draft; hiding keeps the status (a hidden lesson stays out of releases).
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { title: { type: string, maxLength: 200 }, goal: { type: string, maxLength: 500, nullable: true }, is_hidden: { type: boolean } } } } }
+      responses:
+        '200': { description: 'OK — { changed }' }
+
+  /admin/course/lessons/{id}/move:
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Move a lesson to a topic of the same course at a 0-based position
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [topic_id, position], properties: { topic_id: { type: string, format: uuid }, position: { type: integer, minimum: 0 } } } } }
+      responses:
+        '200': { description: 'OK — { order }' }
+
+  /admin/course/lessons/{id}/copy:
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Copy a lesson with its blocks right after the original, as a draft
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '201': { description: 'Created — { id, blocks }' }
+
   /admin/courses/{courseId}/publish:
     post:
       tags: [admin-content]
