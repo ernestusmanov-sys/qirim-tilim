@@ -2,7 +2,15 @@ import { hash } from "@node-rs/argon2";
 import { Client } from "pg";
 import { ARGON2_OPTIONS } from "../src/auth/roles";
 
+/** Владелец схем — миграции и подготовка данных. */
 export const TEST_URL = process.env.DATABASE_URL ?? "postgres://qirim:qirim_dev_only@localhost:5432/qirim_tilim_test";
+/** Роль самого API (qirim_api) на той же тестовой базе: тесты гоняют приложение с её правами. */
+export const TEST_API_URL = process.env.API_DATABASE_URL ?? (() => {
+  const u = new URL(TEST_URL);
+  u.username = "qirim_api";
+  u.password = process.env.QIRIM_API_PASSWORD ?? "qirim_api_dev_only";
+  return u.toString();
+})();
 export const PASSWORD = "correct horse battery staple";
 
 export interface Fixture {

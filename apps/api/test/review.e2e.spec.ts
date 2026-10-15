@@ -4,9 +4,10 @@ import { Test } from "@nestjs/testing";
 import { Client } from "pg";
 import request from "supertest";
 import { migrate } from "../scripts/migrate";
-import { Fixture, PASSWORD, seed, TEST_URL } from "./fixtures";
+import { Fixture, PASSWORD, seed, TEST_API_URL, TEST_URL } from "./fixtures";
 
 process.env.DATABASE_URL = TEST_URL;
+process.env.API_DATABASE_URL = TEST_API_URL;   // приложение — с правами qirim_api
 
 let app: INestApplication;
 let fx: Fixture;

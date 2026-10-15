@@ -85,6 +85,7 @@ apps/import-worker/               — Python: раннер миграций, з�
 apps/api/                         — NestJS: вход сотрудников, очередь редактора и решения в lang.* (README внутри)
 apps/admin/                       — Next.js 16: админка — экраны «Очередь» и «Карточка решения» поверх apps/api (README внутри)
 packages/contracts/api-v0.yaml    — тот же API-контракт, в месте, откуда его будет читать код
+infra/db/roles.sql                — роли базы qirim_api / qirim_ai (суперпользователь, один раз на кластер); права — миграция 0008
 infra/docker-compose.yml          — postgres + minio + adminer + api + import-worker для локальной разработки
 infra/.env.example                — шаблон переменных окружения
 .github/workflows/ci.yml          — CI: lint/typecheck/тесты для api, web, admin, import-worker + валидация контракта

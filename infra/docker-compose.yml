@@ -9,11 +9,15 @@ services:
       POSTGRES_USER: ${DB_USER:-qirim}
       POSTGRES_PASSWORD: ${DB_PASSWORD:-qirim_dev_only}
       POSTGRES_DB: ${DB_NAME:-qirim_tilim}
+      QIRIM_API_PASSWORD: ${QIRIM_API_PASSWORD:-qirim_api_dev_only}
     ports:
       - "${DB_PORT:-5432}:5432"
     volumes:
       - pg_data:/var/lib/postgresql/data
       - ./db/migrations:/migrations:ro   # mounted read-only for manual inspection, not auto-applied
+      # Роли qirim_api / qirim_ai (infra/db/roles.sql) — при создании пустой базы.
+      - ./db/roles.sql:/qirim/roles.sql:ro
+      - ./db/init-roles.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-qirim}"]
       interval: 5s

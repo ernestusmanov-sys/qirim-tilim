@@ -37,6 +37,9 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
+      - name: Create DB roles (qirim_api, qirim_ai)
+        working-directory: .
+        run: psql "postgres://qirim:qirim_ci@localhost:5432/postgres" -v api_password=qirim_api_ci -v owner=qirim -f infra/db/roles.sql
       - name: Apply migrations to test DB
         run: npm run migrate:up
         env:
@@ -44,6 +47,7 @@ jobs:
       - run: npm test
         env:
           DATABASE_URL: postgres://qirim:qirim_ci@localhost:5432/qirim_tilim_test
+          API_DATABASE_URL: postgres://qirim_api:qirim_api_ci@localhost:5432/qirim_tilim_test
 
   # web: появится вместе с apps/web — пока задачи нет, иначе CI падает на отсутствующей папке.
 

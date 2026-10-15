@@ -7,14 +7,19 @@ NestJS-сервис (07-repo-infra.md). Сейчас реализован эта
 ## Запуск локально
 
 ```
+# один раз на кластер, от суперпользователя: роли qirim_api / qirim_ai (пароль — свой)
+psql -U postgres -v api_password=qirim_api_dev_only -v owner=qirim -f ../../infra/db/roles.sql
 npm install
-npm run migrate:up                 # db/migrations → база из DATABASE_URL (совместим с import-worker)
+npm run migrate:up                 # db/migrations → база из DATABASE_URL (владелец; совместим с import-worker)
 npm run dev:keys                   # dev-пара RS256 в <repo>/secrets (в .gitignore)
 QIRIM_PASSWORD=... npm run user:create -- --email editor@example.org --role editor --name "Имя"
 npm run start:dev                  # http://localhost:3000
 ```
 
-Переменные: `DATABASE_URL` (по умолчанию из `infra/.env.example`), `JWT_PRIVATE_KEY_PATH`,
+Переменные: `API_DATABASE_URL` — подключение **самого API**, роль `qirim_api` (по умолчанию
+`postgres://qirim_api:qirim_api_dev_only@localhost:5432/qirim_tilim`); `DATABASE_URL` — владелец
+схем, только для `migrate:up` и `user:create` — API его не читает, чтобы при забытой переменной
+не работать с правами владельца. Остальные: `JWT_PRIVATE_KEY_PATH`,
 `JWT_PUBLIC_KEY_PATH`, `ACCESS_TOKEN_TTL_MIN` (20), `API_PORT` (3000), `ADMIN_ORIGIN`
 (адрес админки для CORS, по умолчанию `http://localhost:3001`), `REFRESH_TOKEN_TTL_DAYS` (30),
 `REFRESH_COOKIE_SAMESITE` (`strict`; `none` — если админка и API на разных сайтах),
