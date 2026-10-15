@@ -250,9 +250,9 @@ export class ConflictsService {
 
   /**
    * Решение человека по расхождению (ТЗ, раздел 6). Меняет только слово — исходники не трогаются;
-   * «требует проверки» оставляет расхождение открытым с комментарием. Если решение меняет данные
-   * проверенного или утверждённого слова: редактор возвращает его проверяющему, проверяющий —
-   * утверждённое в «проверено» (утвердит заново владелец), владелец — статус не меняет.
+   * «требует проверки» оставляет расхождение открытым с комментарием. Решение, меняющее данные слова, —
+   * это правка (ревью безопасности b27a8df): запись `edit` в журнале проверки (четыре глаза — кто решал,
+   * тот слово не проверяет), проверенное или утверждённое слово снова ждёт проверяющего — кто бы ни решал.
    */
   async resolve(id: string, input: ResolveInput, actor: Actor) {
     if (!REVIEW_DECIDE.includes(actor.role)) throw new ForbiddenException("Решает редактор, проверяющий или владелец");
@@ -275,8 +275,13 @@ export class ConflictsService {
         return { status: "open", resolution: "needs_check", lexeme_status: lx.review_status };
       }
 
-      const changed = await this.apply(c, cf, input, lx.review_status, actor);
-      if (changed) await this.settle(c, cf.lexeme_id, lx.review_status, actor);
+      const changed = await this.apply(c, cf, input, actor);
+      if (changed) {
+        await moveLexemeStatus(c, cf.lexeme_id, ["verified", "approved"], "imported", actor);
+        await c.query(
+          "INSERT INTO lang.review_actions(lexeme_id, action, note, actor_id) VALUES ($1, 'edit', $2, $3)",
+          [cf.lexeme_id, `Расхождение: ${cf.description} — ${input.resolution}${note ? `. ${note}` : ""}`.slice(0, 2000), actor.id]);
+      }
       await c.query(
         `UPDATE lang.conflicts SET status = 'resolved', resolution = $2, resolution_note = $3, resolved_by = $4, resolved_at = now()
          WHERE id = $1`, [id, input.resolution, note, actor.id]);
@@ -289,10 +294,9 @@ export class ConflictsService {
   }
 
   /** Изменение слова по решению; true — данные изменились. */
-  private async apply(c: PoolClient, cf: ConflictRow, input: ResolveInput, lexemeStatus: string, actor: Actor) {
+  private async apply(c: PoolClient, cf: ConflictRow, input: ResolveInput, actor: Actor) {
     const d = cf.detail;
     const r = input.resolution;
-    const rowStatus = this.newRowStatus(lexemeStatus, actor);
     if (["rejected", "keep_both", "keep_label"].includes(r)) return false;
 
     if (cf.rule === "unattached") {
@@ -310,7 +314,7 @@ export class ConflictsService {
         if (effect.kind === "primary") await this.demotePrimary(c, input.sense_id, actor);
         const { rows: [t] } = await c.query(
           `INSERT INTO lang.translations(sense_id, language, text, kind, usage_label, review_status)
-           VALUES ($1, 'ru', $2, $3, $4, $5) RETURNING *`, [input.sense_id, text, effect.kind, effect.usage, rowStatus]);
+           VALUES ($1, 'ru', $2, $3, $4, 'imported') RETURNING *`, [input.sense_id, text, effect.kind, effect.usage]);
         trId = t.id;
         await this.dataRevision(c, "lang.translations", t.id, null, t, actor);
       }
@@ -381,19 +385,6 @@ export class ConflictsService {
   private async ownSense(c: PoolClient, lexemeId: string, senseId: string) {
     const { rowCount } = await c.query("SELECT 1 FROM lang.senses WHERE id = $1 AND lexeme_id = $2", [senseId, lexemeId]);
     if (!rowCount) throw new BadRequestException("Значение не из этого слова");
-  }
-
-  /** Статус новой строки: тот, в котором слово окажется после решения (settle). */
-  private newRowStatus(lexemeStatus: string, actor: Actor) {
-    if (!["verified", "approved"].includes(lexemeStatus) || actor.role === "editor") return "imported";
-    if (lexemeStatus === "approved" && actor.role !== "owner") return "verified";
-    return lexemeStatus;
-  }
-
-  private async settle(c: PoolClient, lexemeId: string, lexemeStatus: string, actor: Actor) {
-    if (!["verified", "approved"].includes(lexemeStatus)) return;
-    if (actor.role === "editor") await moveLexemeStatus(c, lexemeId, ["verified", "approved"], "imported", actor);
-    else if (actor.role === "reviewer" && lexemeStatus === "approved") await moveLexemeStatus(c, lexemeId, ["approved"], "verified", actor);
   }
 
   private async audit(c: PoolClient, actor: Actor, cf: ConflictRow, resolution: string, changed: boolean) {

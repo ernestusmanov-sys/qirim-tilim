@@ -666,8 +666,9 @@ paths:
         dialect (add the source translation to sense_id, with its attestation), rejected, needs_check; changed:
         primary, extra, accepted, archaic, dialect (kind / usage label of that translation), needs_check; duplicate:
         keep_a (keep only in sense_id), keep_both, needs_check; label: add_label, keep_label, needs_check.
-        needs_check keeps the conflict open and requires a note. Changing data of a verified/approved lexeme:
-        by an editor sends it back to imported, by a reviewer turns approved into verified, by the owner keeps it.
+        needs_check keeps the conflict open and requires a note. A resolution that changes data is an edit:
+        logged as `edit` (whoever resolved may not verify the lexeme) and a verified/approved lexeme goes back
+        to imported, whoever resolved it.
       parameters:
         - { name: conflictId, in: path, required: true, schema: { type: string, format: uuid } }
       requestBody:

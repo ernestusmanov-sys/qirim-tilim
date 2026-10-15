@@ -283,9 +283,20 @@ describe("правка редактором (шаг 1б)", () => {
 
 /** Открытые расхождения слова (шаг 3) — решить без изменения данных, где можно: утверждению они мешают. */
 async function settleConflicts(lexeme: string, who: string) {
-  const NO_CHANGE: Record<string, string> = { unattached: "rejected", duplicate: "keep_both", label: "keep_label", changed: "accepted" };
+  const NO_CHANGE: Record<string, string> = { unattached: "rejected", duplicate: "keep_both", label: "keep_label" };
   const open = (await http().get(`/admin/conflicts?lexeme_id=${lexeme}`).set(as(who))).body.items as Array<{ id: string; rule: string }>;
-  for (const c of open) expect((await http().post(`/admin/conflicts/${c.id}/resolve`).set(as(who)).send({ resolution: NO_CHANGE[c.rule] })).status).toBe(200);
+  for (const c of open) {
+    // «Перевод изменён» — подтвердить его нынешний вид: данные не меняются, правкой это не считается.
+    let resolution = NO_CHANGE[c.rule];
+    if (c.rule === "changed") {
+      const d = (await http().get(`/admin/conflicts/${c.id}`).set(as(who))).body;
+      resolution = d.senses.flatMap((s: { translations: Array<{ id: string; kind: string }> }) => s.translations)
+        .find((t: { id: string }) => t.id === d.detail.translation_id).kind;
+    }
+    const res = await http().post(`/admin/conflicts/${c.id}/resolve`).set(as(who)).send({ resolution });
+    expect(res.status).toBe(200);
+    expect(res.body.changed).toBe(false);
+  }
 }
 
 describe("четыре глаза на правке и утверждении", () => {

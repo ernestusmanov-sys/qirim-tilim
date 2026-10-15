@@ -162,20 +162,38 @@ describe("решения", () => {
     expect(after.senses[0].translations.map((t) => t.text)).toContain("рот");
   });
 
-  it("решение по проверенному слову: проверяющий — статус прежний, редактор — снова к проверяющему", async () => {
+  it("решение, меняющее данные, — это правка: проверенное снова к проверяющему, решавший его не проверяет", async () => {
     const lx = await card(agyz);
     const body = asInput(lx);
     body.senses[0].translations.push({ text: "пасть" } as never, { text: "зев" } as never);
     await edit(agyz, body);
-    expect((await http().post(`/admin/dictionary/lexemes/${agyz}/review`).set(as("reviewer")).send({ action: "verify" })).status).toBe(200);
+    const verify = (who: string) => http().post(`/admin/dictionary/lexemes/${agyz}/review`).set(as(who)).send({ action: "verify" });
+    expect((await verify("reviewer")).status).toBe(200);
     const changed = (await conflicts(agyz, "open")).filter((x) => x.rule === "changed");
     expect(changed).toHaveLength(2);
+    // Ревью безопасности b27a8df: проверяющий менял данные решением и оставлял слово «проверенным».
     const byReviewer = await resolve("reviewer", changed[0].id, { resolution: "archaic" });
-    expect(byReviewer.body).toMatchObject({ lexeme_status: "verified", changed: true });
+    expect(byReviewer.body).toMatchObject({ lexeme_status: "imported", changed: true });
+    const again = await verify("reviewer");
+    expect(again.status).toBe(403);
+    expect(again.body.message).toMatch(/правили вы/);
     const byEditor = await resolve("editor", changed[1].id, { resolution: "dialect" });
     expect(byEditor.body).toMatchObject({ lexeme_status: "imported", changed: true });
     const labels = (await db.query(`SELECT text, usage_label FROM lang.translations WHERE text IN ('пасть', 'зев') ORDER BY text`)).rows;
     expect(labels.map((r) => r.usage_label).sort()).toEqual(["диал.", "уст."]);
+    const edits = await one("SELECT count(*)::int AS n FROM lang.review_actions WHERE lexeme_id = $1 AND action = 'edit' AND note LIKE 'Расхождение:%'", [agyz]);
+    expect(edits.n).toBe(4);   // и два прежних решения с изменением: «ротовой» добавлен, повтор «рот» снят
+  });
+
+  it("решение без изменения данных статус не трогает и правкой не считается", async () => {
+    const [u] = (await conflicts(agyz, "open")).filter((x) => x.rule === "unattached");
+    const before = (await card(agyz)).review_status;
+    if (u) {
+      const res = await resolve("owner", u.id, { resolution: "rejected" });
+      expect(res.body).toMatchObject({ status: "resolved", changed: false, lexeme_status: before });
+    }
+    const edits = await one("SELECT count(*)::int AS n FROM lang.review_actions ra JOIN learn.users u ON u.id = ra.actor_id WHERE ra.lexeme_id = $1 AND ra.action = 'edit' AND u.role = 'owner'", [agyz]);
+    expect(edits.n).toBe(0);
   });
 });
 
