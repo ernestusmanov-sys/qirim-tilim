@@ -1,0 +1,137 @@
+/* «Журнал решений» — макет этапа 3 (вкладка «Журнал»). */
+.main {
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 28px 32px 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.h1 {
+  margin: 0;
+  font-size: 28px;
+}
+
+.lead {
+  margin: 6px 0 0;
+  color: var(--muted);
+  max-width: 860px;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.filters select {
+  width: auto;
+  max-width: 100%;
+}
+
+.chip {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  background: var(--accent-chip);
+  border: 1px solid var(--accent-border);
+  border-radius: 999px;
+  padding: 2px 4px 2px 12px;
+  font-size: 14px;
+}
+
+.tableWrap {
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  min-width: 860px;
+}
+
+.table th {
+  background: var(--surface-muted);
+  text-align: left;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 10px 12px;
+}
+
+.table td {
+  padding: 10px 12px;
+  border-top: 1px solid var(--chip);
+  vertical-align: top;
+}
+
+.when {
+  white-space: nowrap;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.note {
+  max-width: 460px;
+  overflow-wrap: anywhere;
+}
+
+.act {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--chip);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.verified {
+  background: var(--st-verified-bg);
+  color: var(--st-verified-fg);
+}
+
+.approved {
+  background: var(--st-approved-bg);
+  color: var(--st-approved-fg);
+}
+
+.returned,
+.conflict {
+  background: var(--st-review-bg);
+  color: var(--st-review-fg);
+}
+
+.target {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.filterBtn {
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 0 4px;
+  font: inherit;
+}
+
+.filterBtn:hover {
+  color: var(--accent);
+}
+
+.pager {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: center;
+}
+
+@media (max-width: 640px) {
+  .main {
+    padding: 20px 16px 40px;
+  }
+}

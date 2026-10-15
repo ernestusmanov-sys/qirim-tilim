@@ -247,6 +247,9 @@ function LexemeBody({
           <div className="panel">
             <h2 className={`${styles.blockH} ${styles.panelH}`}>История</h2>
             <History lx={lx} senseNo={senseNo} />
+            <p className={`hint ${styles.panelBody}`}>
+              <Link href={`/journal?lexeme=${lx.id}&period=all`}>Все решения по слову в журнале</Link>
+            </p>
           </div>
 
           <div className="panel">

@@ -20,6 +20,7 @@ tags:
   - name: admin-dictionary
   - name: admin-conflicts
   - name: admin-sources
+  - name: admin-journal
   - name: admin-content
   - name: analytics
 
@@ -295,7 +296,7 @@ paths:
                 publisher: { type: string, maxLength: 300, nullable: true }
                 rights_status: { type: string, enum: [granted, public_domain, not_needed, unknown] }
                 license_note: { type: string, maxLength: 2000, nullable: true }
-                redistribution_allowed: { type: boolean, nullable: true }
+                redistribution_allowed: { type: boolean, default: false, description: 'NOT NULL in the DB — absent means not allowed' }
                 notes: { type: string, maxLength: 2000, nullable: true }
       responses:
         '200': { description: 'OK — { changed: number of fields changed }' }
@@ -736,6 +737,33 @@ paths:
         '400': { description: 'Resolution not allowed for the rule; missing sense_id; needs_check without a note' }
         '403': { description: 'Role may not resolve' }
         '409': { description: 'Already resolved; manual conflict; the translation or sense is gone; would leave a sense without translations' }
+
+  /admin/journal:
+    get:
+      tags: [admin-journal]
+      security: [{ bearerAuth: [] }]
+      summary: >
+        Decision journal (14-stage3-plan.md, step 4) — every human decision in one feed, newest first: queue
+        (created, merged, postponed, rejected), review (verified, returned, approved, edited), conflict resolutions,
+        source legal edits. Read only; there is no undo (owner decision 5).
+      parameters:
+        - { name: actor, in: query, schema: { type: string, format: uuid } }
+        - { name: action, in: query, schema: { type: string, enum: [created, merged, postponed, rejected, verified, returned, approved, edited, conflict, source] } }
+        - { name: lexeme, in: query, schema: { type: string, format: uuid } }
+        - { name: period, in: query, schema: { type: string, enum: [today, week, month, all], default: week } }
+        - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 200 } }
+        - { name: offset, in: query, schema: { type: integer, default: 0 } }
+      responses:
+        '200': { description: 'OK — { total, items: [{ at, kind, action, lexeme_id, target, lemma, subject, note, extra, actor, actor_role }] }' }
+        '400': { description: Invalid filter }
+
+  /admin/journal/actors:
+    get:
+      tags: [admin-journal]
+      security: [{ bearerAuth: [] }]
+      summary: Staff members who have decisions in the journal — for the "who" filter
+      responses:
+        '200': { description: OK }
 
   /admin/source-entries/{entryId}:
     get:

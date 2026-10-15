@@ -102,7 +102,7 @@ function filesLine(s: SourceItem) {
 function LegalForm({ s, onSaved }: { s: SourceItem; onSaved: (changed: number) => void }) {
   const [f, setF] = useState({
     author: s.author ?? "", year: s.year ? String(s.year) : "", publisher: s.publisher ?? "", rights_status: s.rights_status,
-    license_note: s.license_note ?? "", redistribution: s.redistribution_allowed === null ? "" : s.redistribution_allowed ? "yes" : "no",
+    license_note: s.license_note ?? "", redistribution: s.redistribution_allowed ? "yes" : "no",
     notes: s.notes ?? "",
   });
   const [busy, setBusy] = useState(false);
@@ -116,7 +116,7 @@ function LegalForm({ s, onSaved }: { s: SourceItem; onSaved: (changed: number) =
     const body: SourceLegalInput = {
       author: f.author.trim() || null, year: f.year.trim() ? Number(f.year) : null, publisher: f.publisher.trim() || null,
       rights_status: f.rights_status, license_note: f.license_note.trim() || null,
-      redistribution_allowed: f.redistribution === "" ? null : f.redistribution === "yes", notes: f.notes.trim() || null,
+      redistribution_allowed: f.redistribution === "yes", notes: f.notes.trim() || null,
     };
     try {
       onSaved((await api.sourceLegal(s.id, body)).changed);
@@ -138,7 +138,6 @@ function LegalForm({ s, onSaved }: { s: SourceItem; onSaved: (changed: number) =
       </label>
       <label>Распространять
         <select className="field" value={f.redistribution} onChange={set("redistribution")}>
-          <option value="">не указано</option>
           <option value="yes">можно</option>
           <option value="no">нельзя</option>
         </select>

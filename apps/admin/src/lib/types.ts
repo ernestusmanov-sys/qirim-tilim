@@ -347,7 +347,7 @@ export interface SourceItem {
   source_role: SourceRole;
   rights_status: RightsStatus;
   license_note: string | null;
-  redistribution_allowed: boolean | null;
+  redistribution_allowed: boolean;
   notes: string | null;
   created_at: string;
   legal_updated_at: string | null;
@@ -363,7 +363,7 @@ export interface SourceLegalInput {
   publisher: string | null;
   rights_status: RightsStatus;
   license_note: string | null;
-  redistribution_allowed: boolean | null;
+  redistribution_allowed: boolean;
   notes: string | null;
 }
 
@@ -395,4 +395,29 @@ export interface SourceEntryView {
   source_role: SourceRole;
   neighbours: Array<{ id: string; ordinal: number; headword_raw: string; body_preview: string; location: string | null; parse_status: string }>;
   lexemes: Array<{ id: string; lemma: string; review_status: LexemeStatus; level: "lexeme" | "sense" | "translation"; sense_order: number | null }>;
+}
+
+// ---------------------------------------------------------------- «Журнал решений» (этап 3, шаг 4)
+
+export type JournalAction =
+  | "created" | "merged" | "postponed" | "rejected" | "verified" | "returned" | "approved" | "edited" | "conflict" | "source";
+
+export interface JournalItem {
+  at: string;
+  kind: "queue" | "review" | "conflict" | "source";
+  action: JournalAction;
+  lexeme_id: string | null;
+  target: string | null;
+  lemma: string | null;
+  subject: string | null;
+  note: string | null;
+  extra: { in_batch?: boolean; lexemes?: number; senses?: number; resolution?: string; rule?: string;
+    conflict_id?: string; source_id?: string; fields?: Record<string, unknown>; group_id?: string };
+  actor: string | null;
+  actor_role: StaffRole | null;
+}
+
+export interface JournalPage {
+  total: number;
+  items: JournalItem[];
 }

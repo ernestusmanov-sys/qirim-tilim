@@ -11,7 +11,8 @@ export const SourceLegalIn = z.object({
   publisher: Opt(300),
   rights_status: z.enum(["granted", "public_domain", "not_needed", "unknown"]),
   license_note: Opt(2000),
-  redistribution_allowed: z.boolean().nullish().transform((v) => v ?? null),
+  // В базе NOT NULL DEFAULT false: «не указано» = «нельзя», пока владелец не разрешил.
+  redistribution_allowed: z.boolean().default(false),
   notes: Opt(2000),
 });
 

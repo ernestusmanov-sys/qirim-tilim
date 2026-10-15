@@ -8,13 +8,13 @@ import { roleLabel } from "@/lib/labels";
 import { useSession, type Session } from "@/lib/session";
 import styles from "./shell.module.css";
 
-/** Разделы из макета. Неактивные появятся на следующих шагах этапа 3. */
+/** Разделы из макета этапа 3. */
 const NAV = [
   { href: "/", label: "Очередь", ready: true },
   { href: "/dictionary", label: "Словарь", ready: true },
   { href: "/sources", label: "Источники", ready: true },
   { href: "/conflicts", label: "Расхождения", ready: true },
-  { href: "#", label: "Журнал решений", ready: false },
+  { href: "/journal", label: "Журнал решений", ready: true },
 ];
 
 /**
