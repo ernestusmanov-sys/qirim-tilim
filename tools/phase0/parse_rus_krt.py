@@ -5,7 +5,8 @@
 src.lexeme_candidates. Ничего не исправляется: сомнительное получает parse_issues и
 parse_status = needs_review. Все записи — кандидаты для редактора, не утверждённые данные.
 
-Правила разметки (проверены на А–Д 2014 и К–Я 2008, см. 10-phase0-findings.md):
+Правила разметки (проверены на А–Д 2014 и К–Я 2008, см. 10-phase0-findings.md; редакция 2015–2018 —
+основная с 2026-10-16):
   жирный                       — русский текст: заглавие, пример, цель отсылки;
   курсив                       — пометка (вне скобок) или пояснение (в скобках);
   обычный                      — крымскотатарский текст;
@@ -32,19 +33,17 @@ import docx
 from survey import extract_entries
 
 ROOT = Path(r"D:\новая темка")
-DOCX_DIR = ROOT / "phase0" / "docx" / "rus-krt"
-OUT = ROOT / "phase0" / "parsed" / "rus-krt"
+DOCX_ROOT = ROOT / "phase0" / "docx"
+OUT = ROOT / "phase0" / "parsed" / "rus-krt" / "2015"
 
-# Первичные редакции (09-owner-decisions.md): самая поздняя по дате для каждой буквы.
-EDITIONS = {
-    "А.docx": "2014-09-10", "Б.docx": "2014-09-09", "В.docx": "2014-09-10",
-    "Г.docx": "2014-09-10", "Д.docx": "2014-09-10", "2 том (ЕЁЖЗИЙ).docx": "2014-09-10",
-    "буква К.docx": "2008-04-21", "буквы ЛМНОП.docx": "2008-04-21",
-    "буквы РСТУФХЦЧШЩЭЮЯ.docx": "2008-04-21",
-}
-
-# \u0420\u0435\u0434\u0430\u043a\u0446\u0438\u0438 \u041a\u2013\u042f 2008 \u0433\u043e\u0434\u0430 \u0443\u0434\u0430\u0440\u0435\u043d\u0438\u0439 \u043d\u0435 \u0440\u0430\u0437\u043c\u0435\u0447\u0430\u044e\u0442 \u2014 \u0438\u0445 \u043e\u0442\u0441\u0443\u0442\u0441\u0442\u0432\u0438\u0435 \u043d\u0435 \u043e\u0448\u0438\u0431\u043a\u0430 \u0440\u0430\u0437\u0431\u043e\u0440\u0430.
-NO_STRESS_EDITIONS = {"\u0431\u0443\u043a\u0432\u0430 \u041a.docx", "\u0431\u0443\u043a\u0432\u044b \u041b\u041c\u041d\u041e\u041f.docx", "\u0431\u0443\u043a\u0432\u044b \u0420\u0421\u0422\u0423\u0424\u0425\u0426\u0427\u0428\u0429\u042d\u042e\u042f.docx"}
+# Основная редакция с 2026-10-16 (09-owner-decisions.md): 2015–2018 — «Рус.-крт.св 3тома» и для З, И, К —
+# «Рус.-кр сл. перераб» (там они новее). (папка конвертации, имя .docx); дата редакции — дата оригинала.
+PRIMARY = [("rus-krt-2015", n) for n in (
+    "А.docx", "Б.docx", "В.docx", "Г.docx", "Д.docx", "Е е Ё ё.docx", "Ж ж.docx", "Л л.docx", "М м.docx", "Н н.docx",
+    "О о.docx", "П п.docx", "Р р.docx", "С с.docx", "Т т.docx", "У у.docx", "Ф ф.docx", "Х х.docx", "Ц ц.docx",
+    "Ч ч.docx", "Ш ш.docx", "Щ щ.docx", "Э э.docx", "Ю ю.docx", "Я я.docx")] + [
+    ("rus-krt-2015-perer", n) for n in ("Зз - в печать.docx", "И и Й й.docx", "К к.docx")]
+EDITIONS = {}       # имя .docx → дата редакции, заполняется в main() по отчёту конвертации
 
 ACUTE = "\u0301"
 VOWELS = set("аеёиоуыэюяАЕЁИОУЫЭЮЯ")
@@ -526,18 +525,33 @@ def parse_entry(e, ordinal, file_name, edition_date=None):
 
 # ---------- 4. Запуск и сводка ----------
 
-def main(files):
+def edition_dates():
+    import datetime
+    report = json.loads((DOCX_ROOT / "conversion-report.json").read_text(encoding="utf-8"))
+    by = {(x["group"], Path(x["docx"]).name): x for x in report}
+    out = []
+    for group, name in PRIMARY:
+        x = by[(group, name)]
+        EDITIONS[name] = datetime.date.fromtimestamp(Path(x["source"]).stat().st_mtime).isoformat()
+        out.append(Path(x["docx"]))
+    return out
+
+
+def main(only):
     OUT.mkdir(parents=True, exist_ok=True)
     summary = []
-    for name in files:
-        _, entries, _ = extract_entries(docx.Document(DOCX_DIR / name))
+    for path in edition_dates():
+        name = path.name
+        if only and name not in only:
+            continue
+        _, entries, _ = extract_entries(docx.Document(path))
         parsed = [parse_entry(e, i + 1, name) for i, e in enumerate(entries)]
         seen = Counter((p["headword"]["lemma"], p["headword"]["homonym"]) for p in parsed)
         for p in parsed:
             if seen[(p["headword"]["lemma"], p["headword"]["homonym"])] > 1:
                 p["parse_issues"].append("dup_headword")
                 p["parse_status"] = "needs_review"
-        (OUT / (Path(name).stem + ".json")).write_text(
+        (OUT / (path.stem + ".json")).write_text(
             json.dumps(parsed, ensure_ascii=False, indent=1), encoding="utf-8")
         st = Counter(p["parse_status"] for p in parsed)
         iss = Counter(i for p in parsed for i in p["parse_issues"])
@@ -560,4 +574,4 @@ def main(files):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:] or list(EDITIONS))
+    main(set(sys.argv[1:]))

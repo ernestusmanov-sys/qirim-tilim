@@ -29,11 +29,19 @@ SOURCES = {
     # недостающее (буква Ц) — из предыдущей редакции «в печать».
     "krt-rus-ukr-2017": NOTEBOOK / "КРУ Лемара в печать от Эрнеса",
     "krt-rus-ukr-2017-prev": NOTEBOOK / "КРУ Лемара в печать",
+    # Рус.-крт. 2015–2018 — основная с 2026-10-16: «3 тома» (все буквы, кроме К) и «перераб» (З, И, К).
+    "rus-krt-2015": NOTEBOOK / "РАБОЧИЙСТОЛ-1" / "ФАЙЛЫ" / "Рус.-крт.св 3тома",
+    "rus-krt-2015-perer": NOTEBOOK / "Рус.-кр сл. перераб",
+    # Терминологический: а, б, в, с–я 2014 г. (июль–август) с ноутбука — отредактированные; основная с 2026-10-16.
+    "terminology-2014": NOTEBOOK / "рабочий стол" / "Сейран Усеинов" / "ТЕРМИНОЛОГИЧЕСКИЙ ОТ ДИЛЯВЕРА",
     "rus-krt": DOCS / "Рус.-Крт.сл.(1,2 том и др.)",
     "terminology": DOCS / "БОЛ ТЕРМИН СЛОВАРЬ" / "ТЕРМИНОЛОГИЧЕСКИЙ ОТ ДИЛЯВЕРА",
     "lessons-1-99": ROOT / "Уроки 1-99",
     "seyran-dersleri": ROOT / "Сейран оджанынъ дерслери",
 }
+# Из «перераб» — только файлы, которых нет в «3 тома» (А–Д, «Втупление», «З з - запас» — побайтные копии).
+ONLY = {"rus-krt-2015-perer": {"Е е Ё ё.doc", "Ж ж - 1 - запас.doc", "Жж - 2 - в печать.doc", "Зз - в печать.doc",
+                               "И и Й й.doc", "К к.doc"}}
 # Фразеологические словари лежат в корне архива отдельными файлами.
 PHRASEOLOGY_FILES = [
     "крт-рус-укр фраз-2.doc",
@@ -53,7 +61,8 @@ def collect():
     items = []
     for group, folder in SOURCES.items():
         for p in sorted(folder.rglob("*")):
-            if p.is_file() and p.suffix.lower() == ".doc" and not p.name.startswith("~$"):
+            if p.is_file() and p.suffix.lower() == ".doc" and not p.name.startswith("~$") and (
+                    group not in ONLY or p.name in ONLY[group]):
                 items.append((group, folder, p))
     for name in PHRASEOLOGY_FILES:
         items.append(("phraseology", ARCHIVE, ARCHIVE / name))

@@ -68,7 +68,10 @@ def runs_of(paragraphs):
 
 def extract_entries(d):
     """Список статей: dict(head=[(text,kind)], body=[(text,kind)], where=str)."""
-    big = [t for t in d.tables if len(t.columns) >= 2 and len(t.rows) >= 50]
+    # Словарь в таблице: большая таблица — или любая, если вне таблиц текста нет (буква «ю»
+    # терминологического словаря 2014 г. — 21 строка).
+    no_text = not any(p.text.strip() for p in d.paragraphs)
+    big = [t for t in d.tables if len(t.columns) >= 2 and (len(t.rows) >= 50 or no_text)]
     if big:
         entries = []
         for ti, t in enumerate(big):

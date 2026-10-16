@@ -394,9 +394,12 @@ def main(argv=None):
 
         # Файлы из отчёта конвертации: .doc (оригинал из архива) → .docx (с ним работали парсеры).
         planned = []                                  # (rule, docx_file_id, docx_path)
-        for item in report:
+        # Основные редакции регистрируются первыми: файл, побайтно совпадающий в двух папках (буквы г–р
+        # терминологического), регистрируется один раз — и должен получить роль основной, а не сверки.
+        ruled = [(classify(item["group"], Path(item["docx"]).name), item) for item in report]
+        ruled.sort(key=lambda ri: ri[0] is None or ri[0].role != "primary")
+        for rule, item in ruled:
             docx_path = Path(item["docx"])
-            rule = classify(item["group"], docx_path.name)
             if rule is None:
                 continue
             doc_path = Path(item["source"])

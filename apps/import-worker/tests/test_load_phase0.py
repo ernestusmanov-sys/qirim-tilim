@@ -36,8 +36,12 @@ def test_empty_candidate_is_skipped():
 
 
 def test_classify_follows_owner_editions():
-    assert classify("rus-krt", "А.docx").role == "primary"
+    assert classify("rus-krt", "А.docx").role == "comparison"            # 2014 — сверка с 2026-10-16
     assert classify("rus-krt", "1 том (АБВГД).docx").role == "comparison"
+    assert classify("rus-krt-2015", "А.docx").role == "primary"
+    assert classify("rus-krt-2015", "Е е Ё ё.docx").covers == "Е, Ё"
+    assert classify("rus-krt-2015", "З з.docx").role == "comparison"
+    assert classify("rus-krt-2015-perer", "Зз - в печать.docx").parsed == ["rus-krt/2015/Зз - в печать.json"]
     assert classify("lessons-1-99", "Фраз сл копия.docx").source == "phraseology"
     assert classify("phraseology", "рус-крт-укр фраз-1.docx").role == "comparison"
     assert classify("phraseology", "крт-рус-укр фраз-2.docx").parsed == []
@@ -59,6 +63,11 @@ def test_previous_kru_edition_fills_only_missing_headwords():
     assert n == 1
     e = rows.data["src.source_entries"][0]
     assert e[3] == "савлукъ" and e[7] == "needs_review" and "only_in_previous_edition" in e[13].obj
+
+
+def test_terminology_2014_is_primary():
+    assert classify("terminology-2014", "т.docx").parsed == ["terminology/т.json"]
+    assert classify("terminology", "т.docx").role == "comparison"
 
 
 def test_kru_editions_roles():
