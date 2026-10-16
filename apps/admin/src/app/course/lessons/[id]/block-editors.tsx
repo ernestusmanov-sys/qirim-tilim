@@ -1,9 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
+import { MediaThumb } from "@/components/media";
 import { api, ApiError } from "@/lib/api";
 import { lexemeStatusLabel } from "@/lib/labels";
-import type { BlockType, DictItem, DictLexeme, LessonWord } from "@/lib/types";
+import type { BlockType, DictItem, DictLexeme, LessonDetail, LessonWord, MediaKind } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 import styles from "./lesson.module.css";
 
@@ -16,8 +18,8 @@ const arr = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 
 // ---------------------------------------------------------------- просмотр (и предпросмотр ученика)
 
-export function BlockView({ type, props, words, grammar, learner }: {
-  type: BlockType; props: Props; words: LessonWord[]; grammar: Array<{ id: string; title: string }>; learner?: boolean;
+export function BlockView({ type, props, words, grammar, media = [], learner }: {
+  type: BlockType; props: Props; words: LessonWord[]; grammar: Array<{ id: string; title: string }>; media?: LessonDetail["media"]; learner?: boolean;
 }) {
   switch (type) {
     case "text":
@@ -86,8 +88,21 @@ export function BlockView({ type, props, words, grammar, learner }: {
         </div>
       );
     }
-    case "image": case "audio": case "video":
-      return <div className={styles.placeholder}>{str(props.caption) || "Без подписи"} · файл — на шаге «Медиа»{type === "audio" ? " (записей пока нет)" : ""}</div>;
+    case "image": case "audio": case "video": {
+      const m = media.find((x) => x.id === props.media_id);
+      if (!props.media_id) return <div className={styles.placeholder}>Файл не выбран{type === "audio" ? " (записей пока нет)" : ""}</div>;
+      if (!m) return <p className="alert alert-error">Файл не найден в «Медиа»</p>;
+      return (
+        <figure className={styles.figure}>
+          <div className={styles.figureMedia}><MediaThumb id={m.id} kind={m.kind} externalUrl={m.external_url} caption={m.caption_ru} /></div>
+          <figcaption>
+            {str(props.caption) || m.caption_ru || <span className="hint">Без подписи</span>}
+            {!learner && m.problems.length > 0 && <span className={styles.problem}> · для релиза не хватает: {m.problems.join(", ")}</span>}
+            {m.external_url && <> · <a href={m.external_url} target="_blank" rel="noreferrer">открыть видео</a></>}
+          </figcaption>
+        </figure>
+      );
+    }
     default:
       return <div className={styles.placeholder}>{str(props.note) || "Место под упражнение"} · конструктор упражнений — этап 5</div>;
   }
@@ -151,8 +166,7 @@ function Fields({ type, p, set }: { type: BlockType; p: Props; set: (patch: Prop
     case "rule":
       return <RuleFields p={p} set={set} />;
     case "image": case "audio": case "video":
-      return <label className={styles.f}>Подпись (по-русски)<input className="field" value={str(p.caption)} onChange={(e) => set({ caption: e.target.value })} />
-        <span className="hint">Файл загрузится на шаге «Медиа». Крымскотатарский текст на картинках не ставится — его нельзя проверить.</span></label>;
+      return <MediaPicker kind={type} p={p} set={set} />;
     default:
       return <label className={styles.f}>Пометка для конструктора упражнений<input className="field" value={str(p.note)} onChange={(e) => set({ note: e.target.value })} /></label>;
   }
@@ -283,6 +297,30 @@ function RuleFields({ p, set }: { p: Props; set: (patch: Props) => void }) {
       </div>
       <label className={styles.f}>Пояснение к правилу в этом уроке (необязательно)
         <textarea className="field" rows={2} value={str(p.note)} onChange={(e) => set({ note: e.target.value })} /></label>
+    </div>
+  );
+}
+
+/** Выбор файла из «Медиа» того же вида; загрузка нового — в разделе «Медиа» (там же сведения и лицензия). */
+function MediaPicker({ kind, p, set }: { kind: MediaKind; p: Props; set: (patch: Props) => void }) {
+  const list = useApi(`media:${kind}`, () => api.mediaList(kind));
+  const items = list.data ?? [];
+  return (
+    <div className={styles.rows}>
+      {items.length === 0 && list.data && <span className="hint">Файлов этого вида пока нет.</span>}
+      <div className={styles.mediaGrid}>
+        {items.map((m) => (
+          <button key={m.id} type="button" className={styles.mediaChoice} aria-pressed={p.media_id === m.id} onClick={() => set({ media_id: m.id })}>
+            <MediaThumb id={m.id} kind={m.kind} externalUrl={m.external_url} caption={m.caption_ru} />
+            <span>{m.caption_ru || "Без подписи"}</span>
+            {m.problems.length > 0 && <span className={styles.problem}>не в релиз: {m.problems[0]}</span>}
+          </button>
+        ))}
+      </div>
+      <label className={styles.f}>Подпись в этом уроке (необязательно — иначе подпись файла)
+        <input className="field" value={str(p.caption)} onChange={(e) => set({ caption: e.target.value })} />
+      </label>
+      <span className="hint">Нужного файла нет? <Link href="/media" target="_blank">Загрузите его в «Медиа»</Link> — там указывают происхождение и лицензию.</span>
     </div>
   );
 }

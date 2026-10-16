@@ -1,0 +1,53 @@
+/* Общие куски медиа: миниатюра и форма сведений о происхождении. */
+.thumb {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-width: 100%;
+  object-fit: cover;
+  display: block;
+  background: var(--surface-muted);
+}
+
+.thumbEmpty,
+.thumbIcon {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--surface-muted);
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.thumbIcon {
+  font-size: 30px;
+}
+
+.link {
+  font-size: 12px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 1px 6px;
+}
+
+.meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px 14px;
+}
+
+.f {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.wide {
+  grid-column: 1 / -1;
+  margin: 0;
+}

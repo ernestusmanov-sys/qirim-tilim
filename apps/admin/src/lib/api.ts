@@ -2,7 +2,7 @@
 
 import { clearSession, currentSession, saveSession } from "./session";
 import type {
-  BatchResult, BlockType, ReleaseItem, ReleasePreview, InsertAs, LibraryDetail, LibraryListItem, LibrarySummary, ConflictDetail, CourseTree, GrammarTopic, LessonDetail, ConflictPage, ConflictSummary, DecisionInput, DecisionResult, DictLexeme, DictPage, DictSummary,
+  BatchResult, BlockType, MediaItem, MediaMeta, ReleaseItem, ReleasePreview, InsertAs, LibraryDetail, LibraryListItem, LibrarySummary, ConflictDetail, CourseTree, GrammarTopic, LessonDetail, ConflictPage, ConflictSummary, DecisionInput, DecisionResult, DictLexeme, DictPage, DictSummary,
   EditInput, GroupCard, JournalPage, ResolveInput, SourceEntryView, SourceItem, SourceLegalInput, LexemeHit, LoginResponse,
   QueuePage, ReviewInput, SummaryRow,
 } from "./types";
@@ -37,7 +37,8 @@ const CSRF = { "x-qirim-csrf": "1" };
 
 async function send(path: string, init: RequestInit, token: string | null) {
   const headers = new Headers(init.headers);
-  if (init.body) headers.set("content-type", "application/json");
+  // FormData (загрузка файла) — тип с границей частей ставит сам браузер.
+  if (init.body && typeof init.body === "string") headers.set("content-type", "application/json");
   if (token) headers.set("authorization", `Bearer ${token}`);
   let res: Response;
   try {
@@ -53,6 +54,16 @@ async function send(path: string, init: RequestInit, token: string | null) {
     body = text;
   }
   return { res, body };
+}
+
+/** Файл медиа для показа в админке: с токеном (обычный <img src> его не передаст) — как blob: URL. */
+export async function mediaObjectUrl(id: string): Promise<string> {
+  const get = (token: string | null) => fetch(`${API_URL}/admin/media/${encodeURIComponent(id)}/file`, {
+    headers: token ? { authorization: `Bearer ${token}` } : {}, cache: "no-store" });
+  let res = await get(currentSession()?.token ?? null);
+  if (res.status === 401 && (await refreshSession())) res = await get(currentSession()?.token ?? null);
+  if (!res.ok) throw new ApiError(res.status, messageOf(null, res.status), null);
+  return URL.createObjectURL(await res.blob());
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -180,6 +191,18 @@ export const api = {
   blockMove: (id: string, position: number) =>
     request<{ order: number }>(`/admin/lesson-blocks/${encodeURIComponent(id)}/move`, { method: "POST", body: JSON.stringify({ position }) }),
   grammar: () => request<GrammarTopic[]>("/admin/grammar"),
+  mediaList: (kind?: string) => request<MediaItem[]>(`/admin/media${qs({ kind })}`),
+  mediaGet: (id: string) => request<MediaItem & { used_in: Array<{ id: string; title: string; status: string }> }>(`/admin/media/${encodeURIComponent(id)}`),
+  mediaUpload: (file: File, meta: MediaMeta) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    for (const [k, v] of Object.entries(meta)) if (v !== null && v !== undefined && v !== "") fd.append(k, String(v));
+    return request<{ id: string; kind: string; problems: string[] }>("/admin/media", { method: "POST", body: fd });
+  },
+  mediaLink: (url: string, meta: MediaMeta) =>
+    request<{ id: string; kind: string; problems: string[] }>("/admin/media/link", { method: "POST", body: JSON.stringify({ ...meta, external_url: url }) }),
+  mediaPatch: (id: string, meta: MediaMeta) =>
+    request<{ changed: number; lessons_back_to_draft?: number }>(`/admin/media/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(meta) }),
   lessonAction: (id: string, action: "submit" | "approve" | "return", note?: string | null) =>
     request<{ status: string }>(`/admin/lessons/${encodeURIComponent(id)}/${action}`, { method: "POST", body: JSON.stringify({ note: note ?? null }) }),
   releasePreview: () => request<ReleasePreview>("/admin/releases/preview"),

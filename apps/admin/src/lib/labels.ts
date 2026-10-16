@@ -187,3 +187,9 @@ export const LIBRARY_TYPES: Record<string, string> = {
 };
 export const INSERT_AS: Record<string, string> = { example: "как примеры", table: "как таблицу", dialogue: "как диалог", reading: "как текст для чтения" };
 export const MATERIAL_SHORT: Record<string, string> = { lessons: "УР", speech_errors: "КР-П", speech_appendix: "КР-П", etiquette: "ЭТ" };
+
+// ---------------------------------------------------------------- «Медиа»
+
+export const MEDIA_KINDS: Record<string, string> = { image: "изображение", video: "видео", audio: "аудио" };
+export const MEDIA_ORIGINS: Record<string, string> = { web: "из сети", generated: "сгенерировано", own: "своё" };
+export const LICENSES: Record<string, string> = { cc0: "CC0", cc_by: "CC BY", cc_by_sa: "CC BY-SA", none: "не указана" };

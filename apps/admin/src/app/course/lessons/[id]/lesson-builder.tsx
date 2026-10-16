@@ -118,7 +118,7 @@ function Builder({ session }: { session: Session }) {
                           lesson.reload();
                         }} />
                     ) : (
-                      <BlockView type={b.block_type} props={b.props} words={l.words} grammar={l.grammar} />
+                      <BlockView type={b.block_type} props={b.props} words={l.words} grammar={l.grammar} media={l.media} />
                     )}
                     {b.problems.length > 0 && editing !== b.id && <span className={styles.problem}>Не заполнен: {b.problems.join("; ")}</span>}
                   </div>
@@ -137,7 +137,7 @@ function Builder({ session }: { session: Session }) {
                 ))}
                 <Link className="btn btn-sm btn-primary" href={`/library?lesson=${l.id}`}>Из библиотеки…</Link>
               </div>
-              <span className="hint">Латиницы в блоках нет (решение владельца). Изображения и видео — без файла до шага «Медиа», аудио — пока без записей; упражнения — этап 5.</span>
+              <span className="hint">Латиницы в блоках нет (решение владельца). Картинки и видео — из «Медиа», аудио — пока без записей; упражнения — этап 5.</span>
             </div>
           )}
         </div>
@@ -197,7 +197,7 @@ function LearnerPreview({ l }: { l: LessonDetail }) {
     <article className={`panel ${styles.preview}`}>
       <h2 className={styles.previewTitle}>{l.title}</h2>
       {l.goal && <p className="hint">{l.goal}</p>}
-      {shown.map((b) => <section key={b.id} className={styles.previewBlock}><BlockView type={b.block_type} props={b.props} words={l.words} grammar={l.grammar} learner /></section>)}
+      {shown.map((b) => <section key={b.id} className={styles.previewBlock}><BlockView type={b.block_type} props={b.props} words={l.words} grammar={l.grammar} media={l.media} learner /></section>)}
       {shown.length < l.blocks.length && <p className="hint">Незаполненные блоки ученик не видит: {l.blocks.length - shown.length}.</p>}
     </article>
   );

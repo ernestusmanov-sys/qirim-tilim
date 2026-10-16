@@ -23,7 +23,8 @@ npm run start:dev                  # http://localhost:3000
 `JWT_PUBLIC_KEY_PATH`, `ACCESS_TOKEN_TTL_MIN` (20), `API_PORT` (3000), `ADMIN_ORIGIN`
 (адрес админки для CORS, по умолчанию `http://localhost:3001`), `REFRESH_TOKEN_TTL_DAYS` (30),
 `REFRESH_COOKIE_SAMESITE` (`strict`; `none` — если админка и API на разных сайтах),
-`REFRESH_COOKIE_SECURE` (по умолчанию — в production и при `SameSite=None`). Устройство токенов —
+`REFRESH_COOKIE_SECURE` (по умолчанию — в production и при `SameSite=None`). `MEDIA_DIR` — папка файлов медиа
+(локальное хранилище; по умолчанию `var/media` в корне репозитория, в .gitignore; S3 — позже, решение 14). Устройство токенов —
 `docs/architecture/05-security.md`, «Аутентификация».
 
 ## Проверки

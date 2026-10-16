@@ -2,12 +2,14 @@ import { BadRequestException, ConflictException, ForbiddenException, Inject, Inj
 import { PoolClient } from "pg";
 import { Actor } from "../auth/auth.guard";
 import { DbService } from "../db/db.service";
+import { mediaProblems, MediaRow } from "../media/media.service";
 import { BlockType, EMPTY_PROPS, hasKtText, parseProps, SCHEMA_VERSION } from "./blocks";
 
 const WRITE = ["owner", "editor", "author"];
 const REVIEW = ["owner", "reviewer"];
 /** Что не пускает на проверку (неутверждённое слово не мешает проверке — только релизу). */
 const BLOCKS_SUBMIT = ["incomplete", "broken", "empty"];
+const MEDIA_TYPES: BlockType[] = ["image", "video", "audio"];
 const STATUS_RU: Record<string, string> = { draft: "черновик", in_review: "на проверке", reviewed: "проверено" };
 
 interface BlockRow { id: string; lesson_id: string; block_type: BlockType; order: number; props: Record<string, unknown> }
@@ -41,11 +43,18 @@ export class LessonsService {
       .map((b) => String(b.props.grammar_topic_id)))];
     const grammar = topicIds.length
       ? await this.db.query("SELECT id, title FROM content.grammar_topics WHERE id = ANY($1::uuid[])", [topicIds]) : [];
+    const mediaIds = [...new Set(blocks.filter((b) => MEDIA_TYPES.includes(b.block_type) && b.props?.media_id).map((b) => String(b.props.media_id)))];
+    const media = mediaIds.length ? (await this.db.query<MediaRow>(
+      `SELECT id, kind, origin, external_url, caption_ru, author, source_page, license, generator, mime FROM content.media
+       WHERE id = ANY($1::uuid[])`, [mediaIds])).map((m) => ({ ...m, problems: mediaProblems(m) })) : [];
     const withProblems = blocks.map((b) => {
       const r = parseProps(b.block_type, b.props);
       return { ...b, problems: r.ok ? [] : [...new Set(r.errors)], has_kt: hasKtText(b.block_type) };
     });
     const checks = this.checks(withProblems, words);
+    for (const m of media) {
+      if (m.problems.length) checks.push({ kind: "media", text: `Файл «${m.caption_ru || "без подписи"}»: ${m.problems.join(", ")} — урок не войдёт в релиз` });
+    }
     const reviews = await this.db.query(
       `SELECT r.id, r.action, r.note, r.created_at, u.display_name AS by FROM content.lesson_reviews r
        JOIN learn.users u ON u.id = r.actor_id WHERE r.lesson_id = $1 ORDER BY r.created_at`, [id]);
@@ -57,7 +66,7 @@ export class LessonsService {
       return: REVIEW.includes(actor.role) && ["in_review", "reviewed"].includes(lesson.status),
       own_edit: editors.includes(actor.id),
     } : undefined;
-    return { ...lesson, blocks: withProblems, words, grammar, checks, reviews, can };
+    return { ...lesson, blocks: withProblems, words, grammar, media, checks, reviews, can };
   }
 
   // ------------------------------------------------------------------ проверка урока (шаг 4)
@@ -214,6 +223,11 @@ export class LessonsService {
         const { rowCount } = await c.query("SELECT 1 FROM lang.senses WHERE id = $1 AND lexeme_id = $2", [p.sense_id, p.lexeme_id]);
         if (!rowCount) throw new BadRequestException("Значение не из этого слова");
       }
+    }
+    if (MEDIA_TYPES.includes(type) && p.media_id) {
+      const { rows: [m] } = await c.query<{ kind: string }>("SELECT kind FROM content.media WHERE id = $1", [p.media_id]);
+      if (!m) throw new BadRequestException("Файл не найден в «Медиа»");
+      if (m.kind !== type) throw new BadRequestException("Вид файла не совпадает с блоком (картинка, видео, аудио)");
     }
     if (type === "rule" && p.grammar_topic_id) {
       const { rowCount } = await c.query("SELECT 1 FROM content.grammar_topics WHERE id = $1", [p.grammar_topic_id]);

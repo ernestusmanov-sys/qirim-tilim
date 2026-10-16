@@ -490,7 +490,8 @@ export interface LessonDetail {
   blocks: LessonBlock[];
   words: LessonWord[];
   grammar: Array<{ id: string; title: string }>;
-  checks: Array<{ kind: "incomplete" | "unapproved_word" | "broken" | "empty"; text: string; block_id?: string }>;
+  media: Array<{ id: string; kind: MediaKind; origin: MediaOrigin; external_url: string | null; caption_ru: string; problems: string[] }>;
+  checks: Array<{ kind: "incomplete" | "unapproved_word" | "broken" | "empty" | "media"; text: string; block_id?: string }>;
   reviews: Array<{ id: string; action: "submit" | "approve" | "return"; note: string | null; created_at: string; by: string }>;
   can?: { submit: boolean; approve: boolean; return: boolean; own_edit: boolean };
 }
@@ -554,4 +555,35 @@ export interface ReleaseItem {
   summary: { lessons?: number; held?: number; added?: string[]; changed?: string[]; removed?: string[] };
   published_at: string;
   published_by: string | null;
+}
+
+// ---------------------------------------------------------------- «Медиа» (этап 4, шаг 5)
+
+export type MediaKind = "image" | "video" | "audio";
+export type MediaOrigin = "web" | "generated" | "own";
+export type MediaLicense = "cc0" | "cc_by" | "cc_by_sa" | "none";
+
+export interface MediaMeta {
+  origin: MediaOrigin;
+  caption_ru: string;
+  author: string | null;
+  source_page: string | null;
+  license: MediaLicense | null;
+  generator: string | null;
+  generated_on: string | null;
+}
+
+export interface MediaItem extends MediaMeta {
+  id: string;
+  kind: MediaKind;
+  storage_key: string | null;
+  external_url: string | null;
+  mime: string | null;
+  size_bytes: string | null;
+  original_name: string | null;
+  first_published_at: string | null;
+  created_at: string;
+  problems: string[];
+  used_in?: number | Array<{ id: string; title: string; status: string }>;
+  created_by_name?: string | null;
 }

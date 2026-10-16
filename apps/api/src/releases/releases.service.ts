@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { Actor } from "../auth/auth.guard";
 import { DbService } from "../db/db.service";
 import { BlockType, parseProps } from "../lessons/blocks";
+import { mediaProblems, MediaRow } from "../media/media.service";
 
 /** Блоки, которых ученик пока не увидит: медиа без файла (шаг 5) и места под упражнения (этап 5). */
 const MEDIA = ["image", "audio", "video"];
@@ -63,6 +64,8 @@ export class ReleasesService {
         `INSERT INTO content.releases(course_id, version, snapshot, published_by, note, summary, lesson_hashes)
          VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id, version, published_at`,
         [built.course_id, v, JSON.stringify({ ...built.snapshot, version: v }), actor.id, note, JSON.stringify(summary), JSON.stringify(built.hashes)]);
+      // Файлы релиза становятся доступны ученику (GET /media/:id) — с первого релиза, где они есть.
+      await c.query("UPDATE content.media SET first_published_at = now() WHERE id = ANY($1::uuid[]) AND first_published_at IS NULL", [built.media]);
       await c.query(
         `INSERT INTO ops.admin_audit(actor_id, action, target_table, target_id, detail) VALUES ($1, 'release.publish', 'content.releases', $2, $3)`,
         [actor.id, r.id, JSON.stringify({ version: v, ...summary })]);
@@ -100,6 +103,11 @@ export class ReleasesService {
     const grammar = new Map((await this.db.query<{ id: string; title: string; explanation_md: string | null; examples: unknown }>(
       "SELECT id, title, explanation_md, examples FROM content.grammar_topics WHERE id = ANY($1::uuid[])", [topicIds])).map((g) => [g.id, g]));
 
+    const mediaIds = [...new Set(blocks.filter((b) => MEDIA.includes(b.block_type) && b.props.media_id).map((b) => String(b.props.media_id)))];
+    const media = new Map((await this.db.query<MediaRow>(
+      `SELECT id, kind, origin, external_url, caption_ru, author, source_page, license, generator FROM content.media
+       WHERE id = ANY($1::uuid[])`, [mediaIds])).map((m) => [m.id, m]));
+    const usedMedia = new Set<string>();
     const out: Array<{ id: string; title: string; path: string; status: string; verdict: Verdict; reasons: string[]; omitted: number }> = [];
     const hashes: Record<string, string> = {};
     const tree = new Map<string, { level: LessonRow; sections: Map<string, { s: LessonRow; topics: Map<string, { t: LessonRow; lessons: unknown[] }> }> }>();
@@ -113,12 +121,25 @@ export class ReleasesService {
       }
       const mine = blocks.filter((b) => b.lesson_id === l.id);
       const resolved: unknown[] = [];
+      const lessonMedia: string[] = [];
       let omitted = 0;
       for (const b of mine) {
         if (LATER.includes(b.block_type) || (MEDIA.includes(b.block_type) && !b.props.media_id)) { omitted++; continue; }
         if (!parseProps(b.block_type, b.props).ok) { reasons.push(`незаполненный блок «${b.block_type}»`); continue; }
         const { source, ...props } = b.props as Record<string, unknown> & { source?: { label?: string } };
         const attribution = source?.label ? { source: source.label } : {};
+        if (MEDIA.includes(b.block_type)) {
+          const m = media.get(String(props.media_id));
+          if (!m) { reasons.push("блок ссылается на файл, которого нет"); continue; }
+          const problems = mediaProblems(m);
+          if (problems.length) { reasons.push(`файл «${m.caption_ru || "без подписи"}»: ${problems.join(", ")}`); continue; }
+          lessonMedia.push(m.id);
+          resolved.push({ type: b.block_type, media: {
+            id: m.id, kind: m.kind, caption: m.caption_ru, url: m.external_url ?? `/media/${m.id}`, external: !!m.external_url,
+            attribution: { origin: m.origin, author: m.author, license: m.license, source_page: m.source_page, generator: m.generator },
+          } });
+          continue;
+        }
         if (b.block_type === "word_card") {
           const w = words.get(String(props.lexeme_id));
           if (!w) { reasons.push("карточка ссылается на слово, которого нет"); continue; }
@@ -139,6 +160,7 @@ export class ReleasesService {
         continue;
       }
       out.push({ id: l.id, title: l.title, path, status: l.status, verdict: "included", reasons: [], omitted });
+      for (const id of lessonMedia) usedMedia.add(id);
       const lessonSnap = { id: l.id, title: l.title, goal: l.goal, blocks: resolved };
       hashes[l.id] = createHash("sha256").update(JSON.stringify(lessonSnap)).digest("hex");
       const lv = tree.get(l.level_id) ?? { level: l, sections: new Map() };
@@ -172,6 +194,7 @@ export class ReleasesService {
     const counts = { included: out.filter((x) => x.verdict === "included").length, held: out.filter((x) => x.verdict === "held").length,
       skipped: out.filter((x) => x.verdict === "skipped").length };
     return { course_id: course.id, lessons: out, counts, diff, next_version: (previous?.version ?? 0) + 1,
-      previous: previous ? { version: previous.version, published_at: previous.published_at } : null, snapshot, hashes };
+      previous: previous ? { version: previous.version, published_at: previous.published_at } : null, snapshot, hashes,
+      media: [...usedMedia] };
   }
 }

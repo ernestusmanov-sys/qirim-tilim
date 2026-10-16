@@ -1205,6 +1205,93 @@ paths:
         '200': { description: OK }
         '404': { description: No such release }
 
+  # Медиа (15-stage4-plan.md, шаг 5): картинки и видео из сети или сгенерированные (решение владельца 8),
+  # с происхождением и лицензией (раздел 44 ТЗ). Тип файла — по содержимому; SVG не принимается.
+  /admin/media:
+    get:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Media files with their provenance, what they lack for a release (problems) and how many blocks use them
+      parameters:
+        - { name: kind, in: query, schema: { type: string, enum: [image, video, audio] } }
+      responses:
+        '200': { description: OK }
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: >
+        Upload a file (author, editor, owner), multipart/form-data — file plus origin (web | generated | own), caption_ru,
+        author, source_page, license (cc0 | cc_by | cc_by_sa | none), generator, generated_on. Type is detected from the
+        bytes (JPEG, PNG, WebP, GIF up to 10 MB; MP4, WebM up to 50 MB; MP3, OGG, M4A up to 20 MB).
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, origin]
+              properties:
+                file: { type: string, format: binary }
+                origin: { type: string, enum: [web, generated, own] }
+                caption_ru: { type: string }
+                author: { type: string }
+                source_page: { type: string }
+                license: { type: string, enum: [cc0, cc_by, cc_by_sa, none] }
+                generator: { type: string }
+                generated_on: { type: string, format: date }
+      responses:
+        '201': { description: 'Created — { id, kind, problems }' }
+        '400': { description: 'Not an accepted file type, or invalid fields' }
+        '413': { description: File too large }
+
+  /admin/media/link:
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Add a video by https link (no copy kept), with the same provenance fields
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [external_url, origin], properties: { external_url: { type: string }, origin: { type: string } } } } }
+      responses:
+        '201': { description: 'Created — { id, kind, problems }' }
+
+  /admin/media/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: A media file's details and the lessons that use it
+      responses:
+        '200': { description: OK }
+    patch:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Edit provenance and caption; reviewed lessons using the file go back to draft
+      responses:
+        '200': { description: 'OK — { changed, lessons_back_to_draft }' }
+
+  /admin/media/{id}/file:
+    get:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: The file's bytes for staff (nosniff, private cache)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: The file }
+
+  /media/{id}:
+    get:
+      tags: [lexicon]
+      security: []
+      summary: A media file for learners — only files that are part of a published release (no sign-in)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: The file }
+        '404': { description: Not found or not published }
+
   # ---------------------------------------------------------- analytics
   /admin/analytics/lesson-completion:
     get:

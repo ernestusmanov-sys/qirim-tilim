@@ -6,3 +6,6 @@ __pycache__/
 .venv/
 *.egg-info/
 .pytest_cache/
+
+# Файлы медиа в разработке (MEDIA_DIR, локальное хранилище)
+var/
