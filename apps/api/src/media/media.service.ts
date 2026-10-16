@@ -109,11 +109,15 @@ export class MediaService {
     });
   }
 
-  /** Байты файла: админке — всегда; ученику (public) — только вошедшие в релиз. */
+  /**
+   * Байты файла: админке — всегда; ученику (public) — только вошедшие в релиз и только пока сведения о
+   * нём полны (ревью безопасности eb1639c: раньше однажды опубликованный файл раздавался навсегда, даже
+   * если потом выяснилось, что лицензии нет, — снять его можно было только удалением из базы).
+   */
   async file(id: string, onlyPublished: boolean) {
-    const [m] = await this.db.query<{ storage_key: string | null; mime: string | null; first_published_at: string | null }>(
-      "SELECT storage_key, mime, first_published_at FROM content.media WHERE id = $1", [id]);
-    if (!m || !m.storage_key || (onlyPublished && !m.first_published_at)) throw new NotFoundException("Файл не найден");
+    const [m] = await this.db.query<MediaRow>(`SELECT ${COLS} FROM content.media m WHERE m.id = $1`, [id]);
+    if (!m || !m.storage_key) throw new NotFoundException("Файл не найден");
+    if (onlyPublished && (!m.first_published_at || mediaProblems(m).length)) throw new NotFoundException("Файл не найден");
     return { data: await this.storage.get(m.storage_key), mime: m.mime ?? "application/octet-stream" };
   }
 

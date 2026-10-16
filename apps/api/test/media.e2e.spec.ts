@@ -130,4 +130,26 @@ describe("в уроке и в релизе", () => {
     expect(pub.headers["content-type"]).toBe("image/png");
     expect((await http().get(`/media/${ids.gen}`)).status).toBe(404);    // не в релизе
   });
+
+  it("четыре глаза: кто загрузил или правил файл, тот урок с ним не проверяет", async () => {
+    // Файл загружает владелец, урок составляет автор.
+    const f = await http().post("/admin/media").set(as("owner")).attach("file", PNG, "o.png")
+      .field("origin", "generated").field("caption_ru", "Семья").field("generator", "демо");
+    const topic = (await one("SELECT topic_id FROM content.lessons WHERE id = $1", [ids.lesson])).topic_id;
+    const l = (await http().post("/admin/course/lessons").set(as("author")).send({ topic_id: topic, title: "С картинкой" })).body.id;
+    await http().post(`/admin/lessons/${l}/blocks`).set(as("author")).send({ block_type: "image", props: { media_id: f.body.id } });
+    await http().post(`/admin/lessons/${l}/submit`).set(as("author")).send({});
+    const res = await http().post(`/admin/lessons/${l}/approve`).set(as("owner")).send({});
+    expect(res.status).toBe(403);
+    const owner = (await one("SELECT id FROM learn.users WHERE email = 'owner@qirim.test'")).id;
+    expect((await db.query("SELECT content.lesson_editors($1) AS id", [l])).rows.map((r) => r.id)).toContain(owner);
+  });
+
+  it("опубликованный файл перестаёт раздаваться ученику, как только сведения о нём неполны", async () => {
+    expect((await http().get(`/media/${ids.web}`)).status).toBe(200);
+    await http().patch(`/admin/media/${ids.web}`).set(as("author")).send({ origin: "web", caption_ru: "Двое здороваются у калитки",
+      author: "Фотограф", source_page: "https://example.org/photo", license: "none" });
+    expect((await http().get(`/media/${ids.web}`)).status).toBe(404);
+    expect((await http().get(`/admin/media/${ids.web}/file`).set(as("author"))).status).toBe(200);   // сотрудникам — видно
+  });
 });
