@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Inject, Inj
 import { PoolClient } from "pg";
 import { Actor } from "../auth/auth.guard";
 import { DbService } from "../db/db.service";
+import { ExerciseRow, ExerciseViews } from "../exercises/exercise-views.service";
 import { mediaProblems, MediaRow } from "../media/media.service";
 import { BlockType, EMPTY_PROPS, hasKtText, parseProps, SCHEMA_VERSION } from "./blocks";
 
@@ -12,7 +13,7 @@ const BLOCKS_SUBMIT = ["incomplete", "broken", "empty"];
 const MEDIA_TYPES: BlockType[] = ["image", "video", "audio"];
 const STATUS_RU: Record<string, string> = { draft: "черновик", in_review: "на проверке", reviewed: "проверено" };
 
-interface BlockRow { id: string; lesson_id: string; block_type: BlockType; order: number; props: Record<string, unknown> }
+interface BlockRow { id: string; lesson_id: string; block_type: BlockType; order: number; props: Record<string, unknown>; exercise_id?: string | null }
 
 /**
  * Конструктор урока (этап 4, шаг 2; раздел 17 ТЗ): блоки урока — добавить, заполнить, удалить,
@@ -21,7 +22,10 @@ interface BlockRow { id: string; lesson_id: string; block_type: BlockType; order
  */
 @Injectable()
 export class LessonsService {
-  constructor(@Inject(DbService) private readonly db: DbService) {}
+  constructor(
+    @Inject(DbService) private readonly db: DbService,
+    @Inject(ExerciseViews) private readonly exerciseViews: ExerciseViews,
+  ) {}
 
   async get(id: string, actor?: Actor) {
     const [lesson] = await this.db.query<{ status: string; title: string; [key: string]: unknown }>(
@@ -34,7 +38,7 @@ export class LessonsService {
        WHERE ls.id = $1`, [id]);
     if (!lesson) throw new NotFoundException("Урок не найден");
     const blocks = await this.db.query<BlockRow & { schema_version: number; updated_at: string }>(
-      `SELECT id, block_type, "order", schema_version, props, updated_at FROM content.lesson_blocks
+      `SELECT id, block_type, "order", schema_version, props, exercise_id, updated_at FROM content.lesson_blocks
        WHERE lesson_id = $1 ORDER BY "order", id`, [id]);
     const lexemeIds = [...new Set(blocks.filter((b) => b.block_type === "word_card" && b.props?.lexeme_id)
       .map((b) => String(b.props.lexeme_id)))];
@@ -51,7 +55,20 @@ export class LessonsService {
       const r = parseProps(b.block_type, b.props);
       return { ...b, problems: r.ok ? [] : [...new Set(r.errors)], has_kt: hasKtText(b.block_type) };
     });
+    const exercises = await this.exerciseViews.views(await this.db.query<ExerciseRow>(
+      `SELECT id, lesson_id, exercise_type, title, config, schema_version, updated_at FROM content.exercises
+       WHERE lesson_id = $1 ORDER BY created_at, id`, [id]));
     const checks = this.checks(withProblems, words);
+    // Упражнения (этап 5): незаполненное — не пускает на проверку; данные словаря (слово не утверждено,
+    // нет перевода) — только релиз, как у карточки слова.
+    withProblems.forEach((b, i) => {
+      if (b.block_type !== "exercise") return;
+      const e = exercises.find((x) => x.id === b.exercise_id);
+      if (!e) { checks.push({ kind: "incomplete", block_id: b.id, text: `Блок ${i + 1}: упражнение не выбрано` }); return; }
+      const bad = parseConfigErrors(e);
+      if (bad) checks.push({ kind: "incomplete", block_id: b.id, text: `Блок ${i + 1}, упражнение: ${bad}` });
+      else if (e.problems.length) checks.push({ kind: "exercise", block_id: b.id, text: `Упражнение в блоке ${i + 1}: ${e.problems[0]} — урок не войдёт в релиз` });
+    });
     for (const m of media) {
       if (m.problems.length) checks.push({ kind: "media", text: `Файл «${m.caption_ru || "без подписи"}»: ${m.problems.join(", ")} — урок не войдёт в релиз` });
     }
@@ -66,7 +83,7 @@ export class LessonsService {
       return: REVIEW.includes(actor.role) && ["in_review", "reviewed"].includes(lesson.status),
       own_edit: editors.includes(actor.id),
     } : undefined;
-    return { ...lesson, blocks: withProblems, words, grammar, media, checks, reviews, can };
+    return { ...lesson, blocks: withProblems, words, grammar, media, exercises, checks, reviews, can };
   }
 
   // ------------------------------------------------------------------ проверка урока (шаг 4)
@@ -185,6 +202,10 @@ export class LessonsService {
       const b = await this.lockBlock(c, id);
       await c.query("DELETE FROM content.lesson_blocks WHERE id = $1", [id]);
       await this.revision(c, "content.lesson_blocks", id, b, null, actor);
+      if (b.exercise_id) {                          // упражнение живёт в своём блоке — удаляется вместе с ним
+        const { rows: [e] } = await c.query("DELETE FROM content.exercises WHERE id = $1 RETURNING *", [b.exercise_id]);
+        if (e) await this.revision(c, "content.exercises", e.id, e, null, actor);
+      }
       const { rows } = await c.query<{ id: string }>(
         `SELECT id FROM content.lesson_blocks WHERE lesson_id = $1 ORDER BY "order", id`, [b.lesson_id]);
       await this.writeOrder(c, rows.map((r) => r.id));
@@ -237,7 +258,7 @@ export class LessonsService {
   }
 
   /** Урок изменён: кто и когда; проверенный или отправленный на проверку — снова черновик. */
-  private async touch(c: PoolClient, lessonId: string, actor: Actor) {
+  async touch(c: PoolClient, lessonId: string, actor: Actor) {
     const { rows: [old] } = await c.query<{ status: string }>(
       `SELECT o.status FROM content.lessons o WHERE o.id = $1`, [lessonId]);
     await c.query(
@@ -264,7 +285,7 @@ export class LessonsService {
        WHERE x.id = v.id AND x."order" IS DISTINCT FROM v.ord`, [ids]);
   }
 
-  private async revision(c: PoolClient, table: string, id: string, oldValue: unknown, newValue: unknown, actor: Actor) {
+  async revision(c: PoolClient, table: string, id: string, oldValue: unknown, newValue: unknown, actor: Actor) {
     await c.query(
       `INSERT INTO ops.revisions(entity_table, entity_id, version, actor_type, actor_id, old_value, new_value)
        SELECT $1, $2, coalesce(max(version), 0) + 1, 'human', $3, $4, $5 FROM ops.revisions WHERE entity_table = $1 AND entity_id = $2`,
@@ -272,3 +293,8 @@ export class LessonsService {
   }
 }
 
+/** Ошибки заполнения упражнения (схема типа) — то, что не пускает урок на проверку. */
+function parseConfigErrors(e: { problems: string[]; presented: { problems: string[] } }): string | null {
+  const own = e.problems.filter((p) => !e.presented.problems.includes(p));
+  return own[0] ?? null;
+}

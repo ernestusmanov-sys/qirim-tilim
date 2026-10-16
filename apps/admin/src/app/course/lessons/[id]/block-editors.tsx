@@ -219,7 +219,7 @@ function TableFields({ p, set }: { p: Props; set: (patch: Props) => void }) {
 }
 
 /** Карточка слова: найти слово в «Словаре» и выбрать значение — данные слова не копируются. */
-function WordPicker({ p, set }: { p: Props; set: (patch: Props) => void }) {
+export function WordPicker({ p, set }: { p: Props; set: (patch: Props) => void }) {
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<DictItem[] | null>(null);
   const [card, setCard] = useState<DictLexeme | null>(null);
@@ -302,7 +302,7 @@ function RuleFields({ p, set }: { p: Props; set: (patch: Props) => void }) {
 }
 
 /** Выбор файла из «Медиа» того же вида; загрузка нового — в разделе «Медиа» (там же сведения и лицензия). */
-function MediaPicker({ kind, p, set }: { kind: MediaKind; p: Props; set: (patch: Props) => void }) {
+export function MediaPicker({ kind, p, set }: { kind: MediaKind; p: Props; set: (patch: Props) => void }) {
   const list = useApi(`media:${kind}`, () => api.mediaList(kind));
   const items = list.data ?? [];
   return (

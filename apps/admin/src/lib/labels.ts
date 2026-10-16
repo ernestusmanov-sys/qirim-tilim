@@ -1,5 +1,5 @@
 import type {
-  BlockType, ConflictRule, GroupStatus, JournalAction, LessonStatus, LexemeKind, LexemeStatus, Resolution, RightsStatus, SourceCode, SourceRole, StaffRole, Tier,
+  AnswerKind, ExerciseOutcome, ExerciseType, BlockType, ConflictRule, GroupStatus, JournalAction, LessonStatus, LexemeKind, LexemeStatus, Resolution, RightsStatus, SourceCode, SourceRole, StaffRole, Tier,
 } from "./types";
 
 /** Уровни очереди (13-stage2-plan.md). В API — латиница, на экране — буквы из плана. */
@@ -172,11 +172,39 @@ export const BLOCKS: Array<{ type: BlockType; label: string; later?: string }> =
   { type: "image", label: "Изображение", later: "файл — на шаге «Медиа»" },
   { type: "video", label: "Видео", later: "файл — на шаге «Медиа»" },
   { type: "audio", label: "Аудио", later: "записей пока нет (решение владельца)" },
-  { type: "exercise", label: "Упражнение", later: "конструктор упражнений — этап 5" },
-  { type: "test", label: "Тест", later: "этап 5" },
-  { type: "review", label: "Повторение", later: "этап 5" },
+  { type: "exercise", label: "Упражнение" },
+  { type: "test", label: "Тест", later: "этап 6" },
+  { type: "review", label: "Повторение", later: "этап 6 — повторение по SRS" },
 ];
 export const blockLabel = (t: BlockType) => BLOCKS.find((b) => b.type === t)?.label ?? t;
+
+// ---------------------------------------------------------------- упражнения (этап 5)
+
+export const EXERCISE_TYPES: Array<{ type: ExerciseType; label: string; group: "Словарь" | "Грамматика" | "Чтение" | "Перевод" | "Письмо"; hint: string }> = [
+  { type: "choose_translation", label: "Выбрать перевод", group: "Словарь", hint: "Слово и варианты — из словаря" },
+  { type: "choose_word", label: "Выбрать слово по картинке", group: "Словарь", hint: "Картинка — из «Медиа»" },
+  { type: "match", label: "Сопоставить", group: "Словарь", hint: "Пары слово — перевод из словаря" },
+  { type: "type_answer", label: "Ввести перевод", group: "Словарь", hint: "Принимаемые ответы — из словаря и свои" },
+  { type: "assemble", label: "Собрать слово", group: "Словарь", hint: "Из букв или слогов" },
+  { type: "find_error", label: "Найти ошибку", group: "Словарь", hint: "Например, из «Культуры речи»" },
+  { type: "choose_form", label: "Выбрать форму / окончание", group: "Грамматика", hint: "Предложение с пропуском и варианты" },
+  { type: "transform", label: "Изменить форму", group: "Грамматика", hint: "Исходная форма → нужная" },
+  { type: "fill_blanks", label: "Заполнить пропуски", group: "Грамматика", hint: "Текст с пропусками ___" },
+  { type: "reading_question", label: "Вопрос к тексту", group: "Чтение", hint: "Текст — блок «Чтение» урока или свой" },
+  { type: "translate", label: "Перевести предложение", group: "Перевод", hint: "Принимаемые переводы задаёт автор" },
+  { type: "free_response", label: "Свободный ответ", group: "Письмо", hint: "Без автопроверки" },
+];
+export const exerciseLabel = (t: ExerciseType) => EXERCISE_TYPES.find((x) => x.type === t)?.label ?? t;
+export const ANSWER_KINDS: Array<{ kind: AnswerKind; label: string }> = [
+  { kind: "primary", label: "основной" },
+  { kind: "accepted", label: "допустимый" },
+  { kind: "extra", label: "дополнительный" },
+  { kind: "rejected", label: "недопустимый" },
+];
+export const OUTCOMES: Record<ExerciseOutcome, string> = {
+  primary: "Верно", accepted: "Верно (допустимый вариант)", typo_tolerant: "Засчитано, но с опечаткой", wrong_form: "Не та форма слова",
+  rejected: "Неверно", empty: "Нет ответа", partial: "Частично верно", submitted: "Ответ сохранён",
+};
 
 // ---------------------------------------------------------------- «Библиотека»
 

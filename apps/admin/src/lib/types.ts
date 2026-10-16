@@ -462,6 +462,7 @@ export interface LessonBlock {
   updated_at: string;
   problems: string[];
   has_kt: boolean;
+  exercise_id?: string | null;
 }
 
 export interface LessonWord {
@@ -491,10 +492,33 @@ export interface LessonDetail {
   words: LessonWord[];
   grammar: Array<{ id: string; title: string }>;
   media: Array<{ id: string; kind: MediaKind; origin: MediaOrigin; external_url: string | null; caption_ru: string; problems: string[] }>;
-  checks: Array<{ kind: "incomplete" | "unapproved_word" | "broken" | "empty" | "media"; text: string; block_id?: string }>;
+  checks: Array<{ kind: "incomplete" | "unapproved_word" | "broken" | "empty" | "media" | "exercise"; text: string; block_id?: string }>;
+  exercises: Exercise[];
   reviews: Array<{ id: string; action: "submit" | "approve" | "return"; note: string | null; created_at: string; by: string }>;
   can?: { submit: boolean; approve: boolean; return: boolean; own_edit: boolean };
 }
+
+// ---------------------------------------------------------------- упражнения (этап 5)
+
+export type ExerciseType =
+  | "choose_translation" | "choose_word" | "match" | "type_answer" | "assemble" | "find_error"
+  | "choose_form" | "transform" | "fill_blanks" | "reading_question" | "translate" | "free_response";
+export type AnswerKind = "primary" | "accepted" | "extra" | "rejected";
+export interface ExerciseAnswer { kind: AnswerKind; value: string; hint?: string | null }
+export interface Exercise {
+  id: string;
+  lesson_id: string;
+  exercise_type: ExerciseType;
+  title: string;
+  config: Record<string, unknown>;
+  updated_at: string;
+  problems: string[];
+  ready: boolean;
+  presented: { id: string; type: ExerciseType; title: string; task: Record<string, unknown>; key: Record<string, unknown>; problems: string[] };
+}
+export type ExerciseOutcome = "primary" | "accepted" | "typo_tolerant" | "wrong_form" | "rejected" | "empty" | "partial" | "submitted";
+export interface ExerciseGrade { outcome: ExerciseOutcome; correct: boolean; expected?: string; hint?: string | null; details?: unknown }
+export interface ExerciseResponse { answer?: string; choice?: string; index?: number; pairs?: Array<[string, string]>; answers?: string[] }
 
 export interface GrammarTopic {
   id: string;

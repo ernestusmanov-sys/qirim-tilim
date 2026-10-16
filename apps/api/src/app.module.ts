@@ -7,6 +7,9 @@ import { TokensService } from "./auth/tokens.service";
 import { DbModule } from "./db/db.module";
 import { HealthController } from "./health.controller";
 import { JournalController } from "./journal/journal.controller";
+import { ExercisesController } from "./exercises/exercises.controller";
+import { ExerciseViews } from "./exercises/exercise-views.service";
+import { ExercisesService } from "./exercises/exercises.service";
 import { GrammarService } from "./lessons/grammar.service";
 import { LibraryController } from "./library/library.controller";
 import { MediaController, PublicMediaController } from "./media/media.controller";
@@ -36,7 +39,7 @@ const keys = loadKeys();
     DbModule,
     JwtModule.register({ privateKey: keys.privateKey, publicKey: keys.publicKey, signOptions: { algorithm: "RS256" } }),
   ],
-  controllers: [HealthController, AuthController, ReviewController, DictionaryController, ConflictsController, SourcesController, JournalController, CourseController, LessonsController, LibraryController, ReleasesController, MediaController, PublicMediaController],
-  providers: [AuthGuard, ReviewService, TokensService, DictionaryService, ConflictsService, SourcesService, JournalService, CourseService, LessonsService, GrammarService, LibraryService, ReleasesService, MediaService, LocalMediaStorage],
+  controllers: [HealthController, AuthController, ReviewController, DictionaryController, ConflictsController, SourcesController, JournalController, CourseController, LessonsController, LibraryController, ReleasesController, MediaController, PublicMediaController, ExercisesController],
+  providers: [AuthGuard, ReviewService, TokensService, DictionaryService, ConflictsService, SourcesService, JournalService, CourseService, LessonsService, GrammarService, LibraryService, ReleasesService, MediaService, LocalMediaStorage, ExercisesService, ExerciseViews],
 })
 export class AppModule {}

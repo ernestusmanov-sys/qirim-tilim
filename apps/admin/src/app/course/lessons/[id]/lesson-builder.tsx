@@ -7,9 +7,10 @@ import { Shell } from "@/components/shell";
 import { api, ApiError } from "@/lib/api";
 import { blockLabel, BLOCKS, formatDate, LESSON_STATUSES } from "@/lib/labels";
 import type { Session } from "@/lib/session";
-import type { BlockType, LessonBlock, LessonDetail, SourceRef } from "@/lib/types";
+import type { BlockType, ExerciseType, LessonBlock, LessonDetail, SourceRef } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 import { BlockEditor, BlockView } from "./block-editors";
+import { ExerciseEditor, ExerciseTypeMenu, ExerciseView } from "./exercise-editors";
 import styles from "./lesson.module.css";
 
 const WRITE = ["owner", "editor", "author"];
@@ -31,6 +32,7 @@ function Builder({ session }: { session: Session }) {
   const [flash, setFlash] = useState<Flash>(null);
   const [drag, setDrag] = useState<string | null>(null);
   const [over, setOver] = useState<number | null>(null);
+  const [picking, setPicking] = useState(false);
 
   async function run(fn: () => Promise<unknown>, done?: string) {
     setBusy(true);
@@ -52,11 +54,21 @@ function Builder({ session }: { session: Session }) {
   const back = `/course?topic=${l.topic_id}`;
 
   async function add(type: BlockType) {
+    if (type === "exercise") { setPicking(true); return; }     // упражнение — сначала выбрать тип
     await run(async () => {
       const { id: blockId } = await api.blockAdd(l!.id, { block_type: type });
       setEditing(blockId);
     });
   }
+  async function addExercise(type: ExerciseType) {
+    setPicking(false);
+    await run(async () => {
+      const { block_id } = await api.exerciseCreate(l!.id, { exercise_type: type });
+      setEditing(block_id);
+    });
+  }
+  const readings = l.blocks.filter((b) => b.block_type === "reading");
+  const exerciseOf = (b: LessonBlock) => l.exercises.find((e) => e.id === b.exercise_id);
 
   return (
     <main className={styles.main}>
@@ -109,7 +121,10 @@ function Builder({ session }: { session: Session }) {
                         </span>
                       )}
                     </div>
-                    {editing === b.id ? (
+                    {b.block_type === "exercise" ? (editing === b.id && exerciseOf(b) ? (
+                      <ExerciseEditor exercise={exerciseOf(b)!} readings={readings} onCancel={() => setEditing(null)}
+                        onSaved={() => { setEditing(null); lesson.reload(); }} />
+                    ) : <ExerciseView exercise={exerciseOf(b)} />) : editing === b.id ? (
                       <BlockEditor type={b.block_type} props={b.props}
                         onCancel={() => setEditing(null)}
                         onSave={async (props) => {
@@ -131,13 +146,13 @@ function Builder({ session }: { session: Session }) {
           {canWrite && !preview && (
             <div className={`panel ${styles.palette}`}>
               <h2 className={styles.blockH}>Добавить блок</h2>
-              <div className={styles.paletteBtns}>
+              {picking ? <ExerciseTypeMenu disabled={busy} onPick={addExercise} onCancel={() => setPicking(false)} /> : <div className={styles.paletteBtns}>
                 {BLOCKS.map((b) => (
                   <button key={b.type} type="button" className="btn btn-sm" disabled={busy} title={b.later} onClick={() => add(b.type)}>{b.label}</button>
                 ))}
                 <Link className="btn btn-sm btn-primary" href={`/library?lesson=${l.id}`}>Из библиотеки…</Link>
-              </div>
-              <span className="hint">Латиницы в блоках нет (решение владельца). Картинки и видео — из «Медиа», аудио — пока без записей; упражнения — этап 5.</span>
+              </div>}
+              <span className="hint">Латиницы в блоках нет (решение владельца). Картинки и видео — из «Медиа», аудио — пока без записей. Упражнение проверяется вместе с уроком.</span>
             </div>
           )}
         </div>
@@ -197,7 +212,9 @@ function LearnerPreview({ l }: { l: LessonDetail }) {
     <article className={`panel ${styles.preview}`}>
       <h2 className={styles.previewTitle}>{l.title}</h2>
       {l.goal && <p className="hint">{l.goal}</p>}
-      {shown.map((b) => <section key={b.id} className={styles.previewBlock}><BlockView type={b.block_type} props={b.props} words={l.words} grammar={l.grammar} media={l.media} learner /></section>)}
+      {shown.map((b) => <section key={b.id} className={styles.previewBlock}>{b.block_type === "exercise"
+        ? <ExerciseView exercise={l.exercises.find((e) => e.id === b.exercise_id)} learner />
+        : <BlockView type={b.block_type} props={b.props} words={l.words} grammar={l.grammar} media={l.media} learner />}</section>)}
       {shown.length < l.blocks.length && <p className="hint">Незаполненные блоки ученик не видит: {l.blocks.length - shown.length}.</p>}
     </article>
   );
@@ -225,7 +242,7 @@ function ReviewPanel({ l, onDone }: { l: LessonDetail; onDone: (text: string) =>
       setBusy(false);
     }
   }
-  const blocking = l.checks.filter((c) => c.kind !== "unapproved_word");
+  const blocking = l.checks.filter((c) => !["unapproved_word", "exercise", "media"].includes(c.kind));
   const any = can && (can.submit || can.approve || can.return);
 
   return (

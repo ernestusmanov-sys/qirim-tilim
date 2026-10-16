@@ -170,11 +170,27 @@ export class CourseService {
         `INSERT INTO content.lessons(topic_id, title, goal, "order", status, copied_from, created_by, updated_by)
          VALUES ($1, $2, $3, $4, 'draft', $5, $6, $6) RETURNING *`,
         [src.topic_id, `${src.title} (копия)`.slice(0, 200), src.goal, Number(src.order) + 1, id, actor.id]);
+      // Упражнения копируются вместе с уроком (этап 5): у копии — свои, блоки ссылаются на них.
+      const { rows: srcExercises } = await c.query<{ id: string }>(
+        "SELECT id FROM content.exercises WHERE lesson_id = $1 ORDER BY created_at, id", [id]);
+      const remap: Record<string, string> = {};
+      const exercises = [];
+      for (const s of srcExercises) {
+        const { rows: [e] } = await c.query(
+          `INSERT INTO content.exercises(lesson_id, exercise_type, title, config, schema_version, lexeme_ids, word_form_ids,
+             review_status, generated_by, created_by, updated_by)
+           SELECT $2, exercise_type, title, config, schema_version, lexeme_ids, word_form_ids, review_status, generated_by, $3, $3
+           FROM content.exercises WHERE id = $1 RETURNING *`, [s.id, copy.id, actor.id]);
+        remap[s.id] = e.id;
+        exercises.push(e);
+      }
       const { rows: blocks } = await c.query(
         `INSERT INTO content.lesson_blocks(lesson_id, block_type, "order", schema_version, props, exercise_id, created_by, updated_by)
-         SELECT $2, block_type, "order", schema_version, props, exercise_id, $3, $3 FROM content.lesson_blocks WHERE lesson_id = $1
+         SELECT $2, block_type, "order", schema_version, props, ($4::jsonb ->> exercise_id::text)::uuid, $3, $3
+         FROM content.lesson_blocks WHERE lesson_id = $1
          RETURNING *`,
-        [id, copy.id, actor.id]);
+        [id, copy.id, actor.id, JSON.stringify(remap)]);
+      for (const e of exercises) await this.revision(c, "content.exercises", e.id, null, e, actor);
       const rowCount = blocks.length;
       await this.revision(c, "content.lessons", copy.id, null, { ...copy, copied_blocks: rowCount }, actor);
       // История каждого блока копии: кто её сделал. Составители исходного урока остаются составителями

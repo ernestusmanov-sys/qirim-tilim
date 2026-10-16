@@ -2,7 +2,7 @@
 
 import { clearSession, currentSession, saveSession } from "./session";
 import type {
-  BatchResult, BlockType, MediaItem, MediaMeta, ReleaseItem, ReleasePreview, InsertAs, LibraryDetail, LibraryListItem, LibrarySummary, ConflictDetail, CourseTree, GrammarTopic, LessonDetail, ConflictPage, ConflictSummary, DecisionInput, DecisionResult, DictLexeme, DictPage, DictSummary,
+  BatchResult, BlockType, ExerciseGrade, ExerciseResponse, ExerciseType, MediaItem, MediaMeta, ReleaseItem, ReleasePreview, InsertAs, LibraryDetail, LibraryListItem, LibrarySummary, ConflictDetail, CourseTree, GrammarTopic, LessonDetail, ConflictPage, ConflictSummary, DecisionInput, DecisionResult, DictLexeme, DictPage, DictSummary,
   EditInput, GroupCard, JournalPage, ResolveInput, SourceEntryView, SourceItem, SourceLegalInput, LexemeHit, LoginResponse,
   QueuePage, ReviewInput, SummaryRow,
 } from "./types";
@@ -21,7 +21,8 @@ function messageOf(body: unknown, status: number): string {
     const m = (body as { message: unknown }).message;
     // Ошибка проверки (apps/api/src/validation.ts): называем поля, иначе редактору не понять, что не так.
     const issues = (body as { issues?: Array<{ path: string; message: string }> }).issues;
-    if (typeof m === "string" && Array.isArray(issues) && issues.length) {
+    // Схемы блоков и упражнений отдают issues строками (первая — уже в message) — их не расписываем.
+    if (typeof m === "string" && Array.isArray(issues) && issues.length && typeof issues[0] === "object") {
       return `${m}: ${issues.slice(0, 5).map((i) => `${i.path} — ${i.message}`).join("; ")}`;
     }
     if (typeof m === "string") return m;
@@ -188,6 +189,12 @@ export const api = {
   blockPatch: (id: string, props: unknown) =>
     request<{ changed: number }>(`/admin/lesson-blocks/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ props }) }),
   blockDelete: (id: string) => request<{ deleted: boolean }>(`/admin/lesson-blocks/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  exerciseCreate: (lessonId: string, body: { exercise_type: ExerciseType; title?: string; config?: unknown; position?: number }) =>
+    request<{ id: string; block_id: string }>(`/admin/lessons/${encodeURIComponent(lessonId)}/exercises`, { method: "POST", body: JSON.stringify(body) }),
+  exercisePatch: (id: string, body: { title?: string; config?: unknown }) =>
+    request<{ changed: number }>(`/admin/exercises/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) }),
+  exerciseCheck: (id: string, response: ExerciseResponse) =>
+    request<ExerciseGrade>(`/admin/exercises/${encodeURIComponent(id)}/check`, { method: "POST", body: JSON.stringify(response) }),
   blockMove: (id: string, position: number) =>
     request<{ order: number }>(`/admin/lesson-blocks/${encodeURIComponent(id)}/move`, { method: "POST", body: JSON.stringify({ position }) }),
   grammar: () => request<GrammarTopic[]>("/admin/grammar"),

@@ -2,14 +2,15 @@ import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundExce
 import { createHash } from "node:crypto";
 import { Actor } from "../auth/auth.guard";
 import { DbService } from "../db/db.service";
+import { ExerciseRow, ExerciseViews } from "../exercises/exercise-views.service";
 import { BlockType, parseProps } from "../lessons/blocks";
 import { mediaProblems, MediaRow } from "../media/media.service";
 
-/** Блоки, которых ученик пока не увидит: медиа без файла (шаг 5) и места под упражнения (этап 5). */
+/** Блоки, которых ученик пока не увидит: медиа без файла (шаг 5), тест и повторение (этап 6). */
 const MEDIA = ["image", "audio", "video"];
-const LATER = ["exercise", "test", "review"];
+const LATER = ["test", "review"];
 
-interface Block { id: string; lesson_id: string; block_type: BlockType; order: number; props: Record<string, unknown> }
+interface Block { id: string; lesson_id: string; block_type: BlockType; order: number; props: Record<string, unknown>; exercise_id: string | null }
 interface LessonRow {
   id: string; title: string; goal: string | null; status: string; is_hidden: boolean; order: number;
   topic_id: string; topic: string; topic_goal: string | null; topic_order: number; section_id: string; section: string;
@@ -25,7 +26,10 @@ type Verdict = "included" | "held" | "skipped";
  */
 @Injectable()
 export class ReleasesService {
-  constructor(@Inject(DbService) private readonly db: DbService) {}
+  constructor(
+    @Inject(DbService) private readonly db: DbService,
+    @Inject(ExerciseViews) private readonly exerciseViews: ExerciseViews,
+  ) {}
 
   async list() {
     return this.db.query(
@@ -88,7 +92,7 @@ export class ReleasesService {
        JOIN content.levels l ON l.id = s.level_id WHERE l.course_id = $1
        ORDER BY l."order", s."order", t."order", ls."order"`, [course.id]);
     const blocks = await this.db.query<Block>(
-      `SELECT b.id, b.lesson_id, b.block_type, b."order", b.props FROM content.lesson_blocks b
+      `SELECT b.id, b.lesson_id, b.block_type, b."order", b.props, b.exercise_id FROM content.lesson_blocks b
        WHERE b.lesson_id = ANY($1::uuid[]) ORDER BY b.lesson_id, b."order"`, [lessons.map((l) => l.id)]);
     const lexIds = [...new Set(blocks.filter((b) => b.block_type === "word_card").map((b) => String(b.props.lexeme_id)))];
     const words = new Map((await this.db.query<{ id: string; lemma: string; homonym_index: number | null; review_status: string; senses: unknown[] }>(
@@ -103,7 +107,14 @@ export class ReleasesService {
     const grammar = new Map((await this.db.query<{ id: string; title: string; explanation_md: string | null; examples: unknown }>(
       "SELECT id, title, explanation_md, examples FROM content.grammar_topics WHERE id = ANY($1::uuid[])", [topicIds])).map((g) => [g.id, g]));
 
-    const mediaIds = [...new Set(blocks.filter((b) => MEDIA.includes(b.block_type) && b.props.media_id).map((b) => String(b.props.media_id)))];
+    // Упражнения (этап 5, шаг 4): в релизе — задание и ключ проверки (приложение проверяет без сети);
+    // слова и переводы — только утверждённые.
+    const exercises = new Map((await this.exerciseViews.views(await this.db.query<ExerciseRow>(
+      `SELECT id, lesson_id, exercise_type, title, config, schema_version, updated_at FROM content.exercises
+       WHERE lesson_id = ANY($1::uuid[])`, [lessons.map((l) => l.id)]), { approvedOnly: true })).map((e) => [e.id, e]));
+    const mediaIds = [...new Set([
+      ...blocks.filter((b) => MEDIA.includes(b.block_type) && b.props.media_id).map((b) => String(b.props.media_id)),
+      ...[...exercises.values()].map((e) => e.config.media_id).filter(Boolean).map(String)])];
     const media = new Map((await this.db.query<MediaRow>(
       `SELECT id, kind, origin, external_url, caption_ru, author, source_page, license, generator FROM content.media
        WHERE id = ANY($1::uuid[])`, [mediaIds])).map((m) => [m.id, m]));
@@ -126,6 +137,20 @@ export class ReleasesService {
       for (const b of mine) {
         if (LATER.includes(b.block_type) || (MEDIA.includes(b.block_type) && !b.props.media_id)) { omitted++; continue; }
         if (!parseProps(b.block_type, b.props).ok) { reasons.push(`незаполненный блок «${b.block_type}»`); continue; }
+        if (b.block_type === "exercise") {
+          const e = b.exercise_id ? exercises.get(b.exercise_id) : undefined;
+          if (!e) { reasons.push("блок «упражнение» без упражнения"); continue; }
+          if (!e.ready) { reasons.push(`упражнение${e.title ? ` «${e.title}»` : ""}: ${e.problems[0]}`); continue; }
+          if (e.config.media_id) {
+            const m = media.get(String(e.config.media_id));
+            const problems = m ? mediaProblems(m) : ["файла нет"];
+            if (problems.length) { reasons.push(`упражнение: картинка — ${problems.join(", ")}`); continue; }
+            lessonMedia.push(m!.id);
+          }
+          const { task, key, type, title, id } = e.presented;
+          resolved.push({ type: "exercise", exercise: { id, type, title, task, key } });
+          continue;
+        }
         const { source, ...props } = b.props as Record<string, unknown> & { source?: { label?: string } };
         const attribution = source?.label ? { source: source.label } : {};
         if (MEDIA.includes(b.block_type)) {

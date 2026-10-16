@@ -51,7 +51,7 @@ beforeAll(async () => {
     action: "create", lexemes: [{ lemma: "агъыз", lexeme_kind: "word", source_entry: fx.entries.kr,
       senses: [{ ru: ["рот", "уста"], attestations: [fx.candidates.rkRot] }, { ru: ["дуло", "жерло"], attestations: [fx.candidates.rkDulo] }] }] });
   ids.word = res.body.lexeme_ids[0];
-  // Курс: «Приветствие» (слово + текст), «Прощание» (текст, правит владелец), «Семья» (черновик), «Пустой».
+  // Курс: «Приветствие» (слово + текст + упражнение), «Прощание» (текст, правит владелец), «Семья» (черновик), «Пустой».
   const a0 = (await one("SELECT id FROM content.levels WHERE code = 'A0'")).id;
   const sec = (await http().post("/admin/course/sections").set(as("author")).send({ level_id: a0, title: "Первые слова" })).body.id;
   const topic = (await http().post("/admin/course/topics").set(as("author")).send({ section_id: sec, title: "Знакомство" })).body.id;
@@ -60,7 +60,9 @@ beforeAll(async () => {
   }
   await block("author", ids["Приветствие"], "text", { ru: "Приветствие — мераба («здравствуй»)." });
   await block("author", ids["Приветствие"], "word_card", { lexeme_id: ids.word });
-  await block("author", ids["Приветствие"], "exercise");
+  // Упражнение (этап 5): в релиз — с ключом проверки.
+  await http().post(`/admin/lessons/${ids["Приветствие"]}/exercises`).set(as("author")).send({ exercise_type: "translate", title: "Переведите",
+    config: { direction: "ru_to_kt", source: "Здравствуй!", answers: [{ kind: "primary", value: "Мераба!" }, { kind: "accepted", value: "Селям!" }] } });
   await block("owner", ids["Прощание"], "example", { items: [{ kt: "Огъурлы ёллар олсун!", ru: "Счастливого пути!" }] });
   await block("author", ids["Семья"], "text", { ru: "Мама и папа." });
   await block("author", ids["Пустой"], "text");
@@ -154,7 +156,9 @@ describe("публикация", () => {
     expect(res.body.version).toBe(2);
     const snap = (await http().get("/admin/releases/2").set(as("author"))).body.snapshot;
     const greet = snap.levels[0].sections[0].topics[0].lessons.find((l: { title: string }) => l.title === "Приветствие");
-    expect(greet.blocks.map((b: { type: string }) => b.type)).toEqual(["text", "word_card"]);
+    expect(greet.blocks.map((b: { type: string }) => b.type)).toEqual(["text", "word_card", "exercise"]);
+    expect(greet.blocks[2].exercise).toMatchObject({ type: "translate", title: "Переведите", task: { source: "Здравствуй!" },
+      key: { rules: [{ kind: "primary", value: "Мераба!" }, { kind: "accepted", value: "Селям!" }] } });
     expect(greet.blocks[1].word).toMatchObject({ lemma: "агъыз" });
     expect(greet.blocks[1].word.senses[0].translations.map((t: { text: string }) => t.text).sort()).toEqual(["рот", "уста"]);
     expect((await http().get("/admin/releases").set(as("author"))).body.map((x: { version: number }) => x.version)).toEqual([2, 1]);

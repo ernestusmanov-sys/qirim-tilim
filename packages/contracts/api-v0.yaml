@@ -779,14 +779,8 @@ paths:
         '404': { description: Not found }
 
   # --------------------------------------------------------- admin: content
-  /admin/exercises:
-    post:
-      tags: [admin-content]
-      security: [{ bearerAuth: [] }]
-      summary: Create an exercise (config validated against its type's JSON Schema — see exercise-config-schemas)
-      responses:
-        '201': { description: Created }
-
+  # Упражнения создаются в уроке: POST /admin/lessons/{id}/exercises (этап 5). AI-генерация — не в этапе 5
+  # (17-stage5-plan.md, шаг 4): описание ниже — задел, метода пока нет.
   /admin/exercises/ai-generate:
     post:
       tags: [admin-content]
@@ -1066,6 +1060,91 @@ paths:
 
   # Библиотека материалов (15-stage4-plan.md, шаг 3): записи источников уроков, «Культуры речи» и
   # «Этикета», загруженные на этапе 1 (src.source_entries), — только чтение и вставка в урок.
+  /admin/lessons/{id}/exercises:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: >
+        Exercises of a lesson (stage 5): config, problems (schema errors; unapproved or missing dictionary data),
+        ready flag and the learner view (`presented`: task + answer key, the same that goes into a release).
+      responses:
+        '200': { description: 'OK — exercise[]' }
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: >
+        Create an exercise (author, editor, owner) together with its `exercise` block in the lesson. Without config —
+        an empty template; with config — validated against the type schema. Sends a reviewed lesson back to draft.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [exercise_type]
+              properties:
+                exercise_type: { type: string, enum: [choose_translation, choose_word, match, type_answer, assemble, find_error, choose_form, transform, fill_blanks, reading_question, translate, free_response] }
+                title: { type: string, maxLength: 200 }
+                config: { type: object }
+                position: { type: integer, minimum: 0 }
+      responses:
+        '201': { description: 'Created — { id, block_id }' }
+        '400': { description: 'Config does not match the type schema (message in Russian, issues[])' }
+
+  /admin/exercises/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: One exercise with problems and the learner view
+      responses:
+        '200': { description: OK }
+        '404': { description: Not found }
+    patch:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Change title and/or config (validated). Accepted answers are defined here (sections 19–20 of the spec)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { title: { type: string }, config: { type: object } } } } }
+      responses:
+        '200': { description: 'OK — { changed }' }
+        '400': { description: Config does not match the type schema }
+    delete:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Delete the exercise and its block
+      responses:
+        '200': { description: 'OK — { deleted: true }' }
+
+  /admin/exercises/{id}/check:
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: >
+        Check an answer the way the app will (preview). Outcomes: primary, accepted, typo_tolerant, wrong_form,
+        rejected, empty; partial for match / fill_blanks; submitted for free_response (no auto-check).
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                answer: { type: string }
+                choice: { type: string }
+                index: { type: integer, minimum: 0 }
+                pairs: { type: array, items: { type: array, items: { type: string }, minItems: 2, maxItems: 2 } }
+                answers: { type: array, items: { type: string } }
+      responses:
+        '200': { description: 'OK — { outcome, correct, expected?, hint?, details? }' }
+        '400': { description: 'Exercise not ready (problem in Russian)' }
+
   /admin/library/summary:
     get:
       tags: [admin-content]
