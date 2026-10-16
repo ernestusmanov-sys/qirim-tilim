@@ -185,4 +185,29 @@ describe("публикация", () => {
     expect(acts).toEqual(expect.arrayContaining(["release_published:Релиз 2", "release_published:Релиз 1",
       "lesson_reviewed:Прощание", "lesson_returned:Семья", "lesson_submitted:Приветствие"]));
   });
+
+  it("четыре глаза: автор исходного урока не проверяет копию; автор темы грамматики не проверяет урок с ней", async () => {
+    // Владелец составил «Прощание»; копию делает автор — владелец всё равно составитель копии.
+    const copy = (await http().post(`/admin/course/lessons/${ids["Прощание"]}/copy`).set(as("author"))).body.id;
+    await act("author", copy, "submit");
+    const byOwner = await act("owner", copy, "approve");
+    expect(byOwner.status).toBe(403);
+    expect(byOwner.body.message).toMatch(/составляли вы/);
+    // Тему грамматики пишет владелец, урок с ней — автор.
+    const g = (await http().post("/admin/grammar").set(as("owner")).send({ title: "Слова приветствия",
+      examples: [{ kt: "Хош кельдинъ(из)!", ru: "Добро пожаловать!" }] })).body.id;
+    const lesson = (await http().post("/admin/course/lessons").set(as("author")).send({
+      topic_id: (await one("SELECT topic_id FROM content.lessons WHERE id = $1", [ids["Прощание"]])).topic_id, title: "С правилом" })).body.id;
+    await block("author", lesson, "rule", { grammar_topic_id: g });
+    await act("author", lesson, "submit");
+    expect((await act("owner", lesson, "approve")).status).toBe(403);
+    // В базе — то же: функция составителей видит владельца в обоих уроках.
+    const owner = (await one("SELECT id FROM learn.users WHERE email = 'owner@qirim.test'")).id;
+    for (const l of [copy, lesson]) {
+      expect((await db.query("SELECT content.lesson_editors($1) AS id", [l])).rows.map((r) => r.id)).toContain(owner);
+    }
+    // Проверяющий не составлял ни то, ни другое — проверяет.
+    expect((await act("reviewer", copy, "approve")).status).toBe(200);
+    expect((await act("reviewer", lesson, "approve")).status).toBe(200);
+  });
 });

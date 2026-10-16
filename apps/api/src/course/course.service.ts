@@ -170,11 +170,16 @@ export class CourseService {
         `INSERT INTO content.lessons(topic_id, title, goal, "order", status, copied_from, created_by, updated_by)
          VALUES ($1, $2, $3, $4, 'draft', $5, $6, $6) RETURNING *`,
         [src.topic_id, `${src.title} (копия)`.slice(0, 200), src.goal, Number(src.order) + 1, id, actor.id]);
-      const { rowCount } = await c.query(
-        `INSERT INTO content.lesson_blocks(lesson_id, block_type, "order", schema_version, props, exercise_id)
-         SELECT $2, block_type, "order", schema_version, props, exercise_id FROM content.lesson_blocks WHERE lesson_id = $1`,
-        [id, copy.id]);
+      const { rows: blocks } = await c.query(
+        `INSERT INTO content.lesson_blocks(lesson_id, block_type, "order", schema_version, props, exercise_id, created_by, updated_by)
+         SELECT $2, block_type, "order", schema_version, props, exercise_id, $3, $3 FROM content.lesson_blocks WHERE lesson_id = $1
+         RETURNING *`,
+        [id, copy.id, actor.id]);
+      const rowCount = blocks.length;
       await this.revision(c, "content.lessons", copy.id, null, { ...copy, copied_blocks: rowCount }, actor);
+      // История каждого блока копии: кто её сделал. Составители исходного урока остаются составителями
+      // копии через copied_from (content.lesson_editors, 0018) — четыре глаза на проверке.
+      for (const b of blocks) await this.revision(c, "content.lesson_blocks", b.id, null, b, actor);
       await this.renumber(c, "lesson", src.topic_id as string);
       return { id: copy.id, blocks: rowCount };
     });
