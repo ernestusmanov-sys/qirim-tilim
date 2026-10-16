@@ -5,8 +5,9 @@ import { BlockType } from "../lessons/blocks";
 import { LessonsService } from "../lessons/lessons.service";
 
 /**
- * Библиотека материалов (этап 4, шаг 3): материалы владельца, загруженные в src.source_entries на
- * этапе 1 (уроки «Сейран оджанынъ дерслери», «Культура речи», «Этикет»), — только чтение, с
+ * Библиотека материалов (этап 4, шаг 3): материалы владельца, загруженные в src.source_entries
+ * (уроки «Сейран оджанынъ дерслери», «Культура речи», «Этикет»; с 2026-10-16 — пособия, самоучитель,
+ * стихи и сказки), — только чтение, с
  * источником и местом. Это не пособие (решение владельца 7): уроки составляются самостоятельно,
  * отсюда текст копируется в блок урока со ссылкой на исходную запись, сам материал не меняется.
  */
@@ -15,6 +16,9 @@ export const MATERIALS = {
   speech_errors: { kind: "error_example", label: "«Культура речи»: ошибки" },
   speech_appendix: { kind: "appendix_item", label: "«Культура речи»: приложения" },
   etiquette: { kind: "etiquette_section", label: "«Этикет крымских татар»" },
+  // Решение владельца 2026-10-16: самоучитель, пособия, программы; стихи, сказки и тексты Сейрана оджи.
+  textbooks: { kind: "textbook_section", label: "Пособия и самоучитель С. М. Усеинова" },
+  reading: { kind: "reading_text", label: "Стихи, сказки и тексты Сейрана оджи" },
 } as const;
 export type Material = keyof typeof MATERIALS;
 const KIND_TO_MATERIAL = Object.fromEntries(Object.entries(MATERIALS).map(([m, v]) => [v.kind, m])) as Record<string, Material>;
@@ -122,11 +126,14 @@ export class LibraryService {
   private view(r: EntryRow) {
     const p = r.parsed ?? {};
     const material = KIND_TO_MATERIAL[r.entry_kind];
-    const type = material === "lessons" || material === "etiquette" ? String(p.type ?? "") : material === "speech_errors" ? "error" : "appendix";
+    const type = material === "lessons" || material === "etiquette" ? String(p.type ?? "")
+      : material === "speech_errors" ? "error" : material === "speech_appendix" ? "appendix" : "text";
     const text = Array.isArray(p.text) ? (p.text as string[]) : [r.body_raw ?? ""];
     const title = material === "lessons" ? (p.rubric as string | null) ?? null : r.headword_raw;
+    const book = material === "textbooks" || material === "reading";
     const lesson = material === "lessons" ? (p.lesson as number | null) : null;
-    const label = [`${r.source}${lesson ? `, урок ${lesson}` : ""}`, r.section && material !== "lessons" ? r.section : null,
+    // У книги библиотеки раздел (section) — название книги, оно уже в источнике.
+    const label = [`${r.source}${lesson ? `, урок ${lesson}` : ""}`, r.section && material !== "lessons" && !book ? r.section : null,
       title ? `«${title}»` : null, r.location].filter(Boolean).join(" · ");
     return {
       id: r.id, material, type, title, lesson, section: r.section, location: r.location, source: r.source, file: r.file,

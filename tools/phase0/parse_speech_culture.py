@@ -31,15 +31,25 @@ from parse_lessons import lang_score, norm, paragraphs
 from parse_rus_krt import fold_stress, plain, strip_acute
 
 ROOT = Path(r"D:\новая темка")
-DIR = ROOT / "phase0" / "docx" / "lessons-1-99"
+DOCX = ROOT / "phase0" / "docx"
+DIR = DOCX / "lessons-1-99"
 OUT = ROOT / "phase0" / "parsed" / "speech-culture"
-ERRORS_FILE = "Козюме ве къулагъыма чалынгъан янълышлар -1.docx"
-APPX_OLD = "Козюме ве ...+ Приложения.docx"
-ETIQUETTE = "Вытяжка из этикета.docx"
+# Основная редакция с 2026-10-16 — книга «Культура крымскотатарской речи / Нутукъ медениети»
+# (2015-08-27, ноутбук). Редакция 2015-05 (`Уроки 1-99`) и приложения 2015-04 — для сверки;
+# разделы приложений, которых нет в основной, берутся из них с пометкой, как раньше.
+ERRORS_PATH = DOCX / "speech-2015" / "Культура речи.docx"
+ERRORS_FILE = ERRORS_PATH.name
+APPX_OLDER = [DIR / "Козюме ве къулагъыма чалынгъан янълышлар -1.docx", DIR / "Козюме ве ...+ Приложения.docx"]
+ETIQUETTE = "Вытяжка из этикета.docx"           # выдержки 2015 — для сверки с 2026-10-16
+# Основная с 2026-10-16 — книга целиком: М. А. Хайруддинов, С. М. Усеинов, «Этикет крымских татар.
+# Эдепнаме», 4-е изд., 2016. Текст распознан со скана (OCR): формулы не выделены жирным, а стоят
+# в «кавычках»; в крымскотатарском встречаются ошибки распознавания («таптатмагьан»).
+ETIQUETTE_BOOK = DOCX / "etiquette-2016" / "Этикет крымтатар.docx"
 
 TOPIC = re.compile(r"^\s*(\d{1,3})\s*-\s*\S+\s+(мевзу|топлам)\s*:?\s*(.*)$", re.I)
 ITEM = re.compile(r"^\s*(\d{1,3})\s*\.\s*")
-APPX = re.compile(r"^\s*ПРИЛОЖЕНИ[ЕЯ]?\s*N\s*(\d+)", re.I)
+APPX = re.compile(r"^\s*ПРИЛОЖЕНИ[ЕЯ]?\s*(?:\(\s*ИЛЯВЕ\s*\))?\s*[N№]\s*(\d+)", re.I)
+TOC_LINE = re.compile(r"(…{2,}|\.{4,})\s*\d*\s*$")       # строка оглавления: «… 1-инджи мевзу ……… 12»
 MARKERS = re.compile(r"^(я да|или|ве ил\.?|ве иляхре|дословно|вариант|меселя|буквально|означающие)$", re.I)
 
 
@@ -113,7 +123,7 @@ def bold_with_tail(spans):
 # ---------- 1. Ошибки ----------
 
 def parse_errors(paras):
-    start = next(i for i, p in enumerate(paras) if TOPIC.match(p["text"].strip()))
+    start = next(i for i, p in enumerate(paras) if TOPIC.match(p["text"].strip()) and not TOC_LINE.search(p["text"]))
     end = next(i for i, p in enumerate(paras) if APPX.match(p["text"].strip()))
     items, group, cur = [], None, None
 
@@ -162,10 +172,15 @@ def parse_errors(paras):
 # ---------- 2. Приложения ----------
 
 def is_heading(p):
+    """Заголовок раздела — строка заглавными. В книге 2015-08 заголовки пронумерованы
+    («1. ОДОБРИТЕЛЬНО-ПООЩРИТЕЛЬНЫЕ ВЫРАЖЕНИЯ», «8. ПРОКЛЯТИЯ»): номер не мешает, если после него не меньше
+    шести букв, все заглавные."""
     t = p["text"].strip()
-    letters = [c for c in t if c.isalpha()]
-    return 3 < len(t) < 100 and letters and sum(c.isupper() for c in letters) / len(letters) > 0.8 \
-        and not ITEM.match(t)
+    body = ITEM.sub("", t)
+    letters = [c for c in body if c.isalpha()]
+    if ITEM.match(t) and len(letters) < 6:
+        return False
+    return 3 < len(t) < 100 and letters and sum(c.isupper() for c in letters) / len(letters) > 0.8
 
 
 def parse_appendices(paras, source):
@@ -173,6 +188,8 @@ def parse_appendices(paras, source):
     sections, sec, appx = [], None, None
     for p in paras[start:]:
         t = p["text"].strip()
+        if TOPIC.match(t) and TOC_LINE.search(t):    # оглавление в конце книги
+            break
         m = APPX.match(t)
         if m:
             appx = int(m.group(1))
@@ -267,20 +284,75 @@ def parse_etiquette(paras):
     return [s for s in sections if s["text"]]
 
 
+def parse_etiquette_book(paras):
+    """Полная книга (OCR). Раздел — от заголовка до заголовка; заголовок — строка заглавными.
+    Формула — «…» с крымскотатарским текстом; перевод — скобка сразу после кавычек."""
+    sections, sec = [], None
+    for p in paras:
+        t = p["text"].strip()
+        letters = [c for c in t if c.isalpha()]
+        heading = 5 < len(t) < 120 and len(letters) >= 5 and sum(c.isupper() for c in letters) / len(letters) > 0.8
+        if heading:
+            if sec is not None and not sec["paras"]:
+                sec["title"] = clean(sec["title"] + " " + t)
+                continue
+            sec = {"title": clean(t), "location": f"абзац {p['n']}", "paras": []}
+            sections.append(sec)
+            continue
+        if sec is None:
+            sec = {"title": "", "location": f"абзац {p['n']}", "paras": []}
+            sections.append(sec)
+        sec["paras"].append(p)
+    out = []
+    for s in sections:
+        text = clean(" ".join(p["text"] for p in s["paras"]))
+        if not text:
+            continue
+        formulas = []
+        for m in re.finditer(r"«([^«»]{2,200})»\s*(?:\(([^()]{2,200})\))?", text):
+            kt = clean(m.group(1))
+            kt_s, ru_s, _ = lang_score(kt)
+            if kt_s <= ru_s:
+                continue
+            item = {"kt": strip_acute(kt), "kt_stressed": kt}
+            if m.group(2) and not re.search(r"къ|гъ|нъ|дж", m.group(2)):
+                item["ru"] = clean(re.sub(r"^(по-русски|буквально|дословно|означающие)\s*:\s*", "", m.group(2), flags=re.I))
+            formulas.append(item)
+        dialogue = sum(1 for p in s["paras"] if re.match(r"^\s*[-–]", p["text"]))
+        out.append({"title": s["title"], "location": s["location"], "text": strip_acute(text), "formulas": formulas,
+                    "russian_bold_skipped": 0, "ocr": True,
+                    "type": "dialogue" if dialogue >= 2 and dialogue / len(s["paras"]) >= 0.3 else "text",
+                    "paragraph_numbers": [p["n"] for p in s["paras"]]})
+    return out
+
+
 # ---------- 4. Отчёт ----------
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    p_err = paragraphs(DIR / ERRORS_FILE)
+    p_err = paragraphs(ERRORS_PATH)
     errors = parse_errors(p_err)
     appx = parse_appendices(p_err, ERRORS_FILE)
-    appx_old = parse_appendices(paragraphs(DIR / APPX_OLD), APPX_OLD)
-    have = {norm(s["title"])[:25] for s in appx}
-    added = [s for s in appx_old if norm(s["title"])[:25] not in have and s["items"]]
-    for s in added:
-        s["note"] = "раздел есть только в более ранней редакции приложений (2015-04-18)"
+    def title_key(t):                             # «1. ПРИМЕТЫ (АЛЯМЕТЛЕР)» = «ПРИМЕТЫ "АЛЯМЕТЛЕР"»
+        return norm(re.sub(r"^\s*(?:[IVX]+|\d+)\s*\.\s*", "", t))[:20]
+
+    have = {title_key(s["title"]) for s in appx}
+    have_items = {norm(" ".join(x["kt"]))[:15] for s in appx for x in s["items"] if x["kt"]}
+
+    def mostly_present(sec):                      # раздел без заголовка или с другим заголовком — по пунктам
+        keys = [norm(" ".join(x["kt"]))[:15] for x in sec["items"] if x["kt"]]
+        return bool(keys) and sum(k in have_items for k in keys) / len(keys) >= 0.5
+
+    added = []
+    for older in APPX_OLDER:                      # разделы, которых нет в основной, — из ранних редакций
+        for s in parse_appendices(paragraphs(older), older.name):
+            if title_key(s["title"]) not in have and s["items"] and not mostly_present(s):
+                s["note"] = f"раздел есть только в более ранней редакции ({older.name})"
+                added.append(s)
+                have.add(title_key(s["title"]))
+                have_items.update(norm(" ".join(x["kt"]))[:15] for x in s["items"] if x["kt"])
     appx_all = appx + added
-    etiq = parse_etiquette(paragraphs(DIR / ETIQUETTE))
+    etiq = parse_etiquette_book(paragraphs(ETIQUETTE_BOOK))
 
     for name, data in (("errors", errors), ("appendices", appx_all), ("etiquette", etiq)):
         (OUT / f"{name}.json").write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -305,16 +377,16 @@ def main():
     for i in rnd.sample(errors, min(12, len(errors))):
         L.append(f"- [{i['id']}] ошибка: {' | '.join(i['wrong'])} → верно: {' | '.join(i['right'])}  \n  _{i['text'][:220]}_")
     L += ["", "## 2. Приложения к пособию", "",
-          f"Основная редакция — `{ERRORS_FILE}`; из `{APPX_OLD}` добавлены разделы, которых в ней нет "
+          f"Основная редакция — `{ERRORS_FILE}`; из ранних редакций добавлены разделы, которых в ней нет "
           f"({len(added)}): " + "; ".join(s["title"] for s in added) + ".", "",
           "| Прил. | Раздел | Пунктов | С крымскотатарским (жирным) |", "|---:|---|---:|---:|"]
     for s in appx_all:
         L.append(f"| {s['appendix'] or ''} | {s['title'][:70] or '—'}{' *' if s.get('note') else ''} | "
                  f"{len(s['items'])} | {sum(1 for x in s['items'] if x['kt'])} |")
     L += ["", "\\* — раздел из ранней редакции приложений.", "",
-          "## 3. «Вытяжка из этикета» (2015) — речевой этикет", "",
+          "## 3. «Этикет крымских татар. Эдепнаме» (4-е изд., 2016, OCR) — речевой этикет", "",
           f"Разделов: {len(etiq)} (диалогов {sum(1 for s in etiq if s['type'] == 'dialogue')}); "
-          f"крымскотатарских формул (жирным): {sum(len(s['formulas']) for s in etiq)}, "
+          f"крымскотатарских формул: {sum(len(s['formulas']) for s in etiq)}, "
           f"из них с русским переводом в скобках: {sum(1 for s in etiq for f in s['formulas'] if 'ru' in f)}; "
           f"русских фраз, выделенных жирным, отсеяно: {sum(s['russian_bold_skipped'] for s in etiq)}.", "",
           "| Раздел | Тип | Формул |", "|---|---|---:|"]

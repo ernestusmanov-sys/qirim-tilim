@@ -54,6 +54,12 @@ beforeAll(async () => {
   ids.error = await entry(speech, 1, "error_example", "Ярдым косьтердинъиз", "1. «Ярдым косьтердинъиз» демеси янълыш, догърусы: «Ярдым эттинъиз».",
     "абзац 140", "тема 1: Сёзлернинъ ерсиз къулланмасынен багълы янълышлар", { wrong: ["Ярдым косьтердинъиз"], right: ["Ярдым эттинъиз"] });
 
+  // Решение владельца 2026-10-16: пособия и тексты Сейрана оджи — тоже библиотека (раздел книги целиком).
+  const book = await src("Масаллар (2012)", "reading");
+  ids.tale = await entry(book, 1, "reading_text", "Бабанынъ насиаты", "Узакъ кечмиште бир падишанынъ алты огълу бар экен.",
+    "абзац 3", "Масаллар (2012)", { kind: "reading", book: "Масаллар (2012)", title: "Бабанынъ насиаты", type: "text",
+      text: ["Узакъ кечмиште бир падишанынъ алты огълу бар экен."] });
+
   const { AppModule } = await import("../src/app.module");
   const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
   app = mod.createNestApplication();
@@ -77,6 +83,15 @@ describe("библиотека", () => {
     expect(s.etiquette.total).toBe(1);
     expect(s.speech_errors.total).toBe(1);
     expect(s.speech_appendix.total).toBe(0);
+    expect(s.reading).toMatchObject({ label: "Стихи, сказки и тексты Сейрана оджи", total: 1 });
+    expect(s.textbooks.total).toBe(0);
+  });
+
+  it("тексты Сейрана оджи: раздел книги — только как текст для чтения; книга — в источнике", async () => {
+    const t = (await http().get(`/admin/library/${ids.tale}`).set(as("author"))).body;
+    expect(t).toMatchObject({ material: "reading", type: "text", title: "Бабанынъ насиаты", pairs: [], formats: ["reading"],
+      label: "Масаллар (2012) · «Бабанынъ насиаты» · абзац 3" });
+    expect((await http().get("/admin/library?material=reading").set(as("author"))).body.total).toBe(1);
   });
 
   it("поиск по тексту и фильтры", async () => {

@@ -186,7 +186,7 @@ export const LIBRARY_TYPES: Record<string, string> = {
   error: "ошибка → правильно", appendix: "приложение",
 };
 export const INSERT_AS: Record<string, string> = { example: "как примеры", table: "как таблицу", dialogue: "как диалог", reading: "как текст для чтения" };
-export const MATERIAL_SHORT: Record<string, string> = { lessons: "УР", speech_errors: "КР-П", speech_appendix: "КР-П", etiquette: "ЭТ" };
+export const MATERIAL_SHORT: Record<string, string> = { lessons: "УР", speech_errors: "КР-П", speech_appendix: "КР-П", etiquette: "ЭТ", textbooks: "ПОС", reading: "ТЕКСТ" };
 
 // ---------------------------------------------------------------- «Медиа»
 

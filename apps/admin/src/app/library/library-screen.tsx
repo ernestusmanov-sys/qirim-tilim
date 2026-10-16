@@ -67,7 +67,7 @@ function Library({ session }: { session: Session }) {
       )}
 
       <div className={styles.stats}>
-        {(["lessons", "speech_errors", "speech_appendix", "etiquette"] as LibraryMaterial[]).map((m) => (
+        {(["lessons", "speech_errors", "speech_appendix", "etiquette", "textbooks", "reading"] as LibraryMaterial[]).map((m) => (
           <button key={m} type="button" className={`panel ${styles.stat}`} aria-pressed={material === m}
             onClick={() => update({ material: material === m ? null : m })}>
             <span className="hint">{summary.data?.[m].label ?? "…"}</span>
@@ -148,7 +148,7 @@ function Detail({ id, canWrite, lessonId, onInserted }: { id: string; canWrite: 
       ) : (
         <div className={styles.text}>{x.text.map((t, i) => <p key={i}>{t}</p>)}</div>
       )}
-      {x.pairs.length > 0 && x.material === "etiquette" && <p className="hint">Формулы «Этикета» — кандидаты: часть обрезана на переносе строки в исходнике. Сверяйте с текстом раздела.</p>}
+      {x.pairs.length > 0 && x.material === "etiquette" && <p className="hint">Формулы «Этикета» — кандидаты: текст книги распознан со скана, в крымскотатарском бывают ошибки распознавания. Сверяйте с текстом раздела.</p>}
       <div className={styles.attrib}>
         <span className="src-code">{MATERIAL_SHORT[x.material]}</span>
         <span>{x.label}</span>

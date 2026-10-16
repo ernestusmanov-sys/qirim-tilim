@@ -35,5 +35,7 @@ python -m pytest
 ```
 
 `--root` — папка владельца: архив исходников, `phase0/docx/conversion-report.json` и
-`phase0/parsed/` (результат парсеров из `tools/phase0/`). Сами исходники и результаты разбора в
+`phase0/parsed/` (результат парсеров из `tools/phase0/`: `convert_sources.py`, затем `parse_rus_krt.py`,
+`parse_krt_rus.py`, `parse_terminology.py`, `parse_phraseology.py`, `parse_phraseology_2015.py`, `parse_lessons.py`,
+`parse_speech_culture.py`, `parse_orthoepic.py`, `parse_thematic.py`, `parse_glossaries.py`, `parse_library.py`). Сами исходники и результаты разбора в
 репозиторий не входят.

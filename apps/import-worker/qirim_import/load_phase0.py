@@ -26,7 +26,7 @@ from typing import ClassVar
 from psycopg.types.json import Jsonb
 
 from .db import connect
-from .sources import AUTHORITIES, AUTHORITY_BY_NAME, SOURCES, classify
+from .sources import AUTHORITIES, AUTHORITY_BY_NAME, SOURCES, classify, library_source
 
 REPO = Path(__file__).resolve().parents[3]
 FORMATS = {".doc": "doc", ".docx": "docx", ".db": "sqlite"}
@@ -149,7 +149,8 @@ def load_ru_kt_dictionary(rows, batch, entries):
         eid = rows.entry(batch, i, "dictionary_entry", head=e["headword_raw"], body=e["body_raw"],
                          hspans=e["headword_spans"], bspans=e["body_spans"], status=e["parse_status"],
                          issues=e["parse_issues"], notes=e.get("parse_notes", []), location=e["location"],
-                         section=(e["headword"]["lemma"][:1] or "").upper() or None, parsed=strip_spans(e))
+                         section=e.get("section") or (e["headword"]["lemma"][:1] or "").upper() or None,
+                         parsed=strip_spans(e))
         head_sense = None
         for s in e["senses"]:
             sid = rows.sense(eid, number=s["number"], labels=s["labels"], kt_raw="; ".join(s.get("kt_text_raw") or []) or None,
@@ -237,13 +238,16 @@ def phrase_key(text):
     return re.sub(r"[^а-яёъь]", "", s)
 
 
-def load_phraseology(rows, batch, entries, *, keys_2015=None):
-    """Фразеология (2015 — основная; 2012 — записи, которых нет в 2015, получают needs_review)."""
+def load_phraseology(rows, batch, entries, *, keys_2015=None, only_missing=False, note="only_in_2012_edition"):
+    """Фразеология: основная — «отдельная книга» 2015-07. Сверка: 2012 г. — грузится целиком, записи,
+    которых нет в основной, получают needs_review; 2015-05 (only_missing) — грузятся только такие записи."""
+    if only_missing:
+        entries = [e for e in entries if phrase_key(e["kt"]["text_raw"]) not in (keys_2015 or set()) and e["parse_status"] != "duplicate"]
     by_location = {}
     for i, e in enumerate(entries, 1):
         status, issues, notes = e["parse_status"], list(e["parse_issues"]), list(e.get("parse_notes", []))
         if keys_2015 is not None and phrase_key(e["kt"]["text_raw"]) not in keys_2015:
-            notes.append("only_in_2012_edition")
+            notes.append(note)
             if status != "duplicate":
                 status = "needs_review"
         dup = by_location.get(e.get("duplicate_of")) if e.get("duplicate_of") else None
@@ -323,30 +327,93 @@ def load_etiquette(rows, batch, sections):
     for i, s in enumerate(sections, 1):
         eid = rows.entry(batch, i, "etiquette_section", head=s["title"] or None, body=s["text"],
                          location=s["location"], section=s["type"], parsed=s,
-                         status="needs_review", notes=["formulas_are_candidates"])
+                         status="needs_review", notes=["formulas_are_candidates"] + (["ocr_text"] if s.get("ocr") else []))
         if s["formulas"]:
             pair_candidates(rows, eid, s["formulas"], "phrase")
     return len(sections)
 
 
+# ---------- Новые словари и библиотека (2026-10-16) ----------
+
+def load_orthoepic(rows, batch, entries):
+    """Орфоэпический: крымскотатарское заглавие с ударением — кандидат; произношение, латиница и формы —
+    в parsed (на экране редактора), русское пояснение — перевод значения."""
+    for i, e in enumerate(entries, 1):
+        h = e["headword"]
+        eid = rows.entry(batch, i, "orthoepic_entry", head=e["headword_raw"],
+                         body=" ".join(x for x in (f"[{e['transcription']}]" if e["transcription"] else "", e["latin"]) if x),
+                         status=e["parse_status"], issues=e["parse_issues"], notes=e.get("parse_notes", []),
+                         location=e["location"], section=(h["lemma"][:1] or "").upper() or None, parsed=e)
+        sid = rows.sense(eid, target="ru", translations_raw=e["gloss_ru"] or None,
+                         notes="; ".join(e["forms_raw"]) or None)
+        rows.candidate(sid, h["lemma"], "kt", "headword", stress=h["stress_positions"], entry_id=eid)
+    return len(entries)
+
+
+def load_front_matter(rows, batch, blocks):
+    for i, b in enumerate(blocks, 1):
+        rows.entry(batch, i, "front_matter", body=b["text"], location=b["location"], parsed=b)
+    return len(blocks)
+
+
+def load_glossary(rows, batch, entries, key):
+    """Небольшие словари (tools/phase0/parse_glossaries.py). Кандидаты: крымскотатарское заглавие (у имён —
+    имя), у экономического — русское заглавие и крымскотатарские термины. У ойконимов кандидатов нет:
+    это справочник названий, не слова языка."""
+    for i, e in enumerate(entries, 1):
+        h = e["headword"]
+        eid = rows.entry(batch, i, "dictionary_entry", head=e["headword_raw"], body=e["body_raw"] or None,
+                         status=e["parse_status"], issues=e["parse_issues"], notes=e.get("parse_notes", []),
+                         location=e["location"], section=e.get("section"), parsed=e)
+        target = "kt" if h["language"] == "ru" else "ru"
+        sid = rows.sense(eid, target=target, translations_raw=e["body_raw"] or None)
+        if key == "oikonyms":
+            continue
+        kind = "phrase" if " " in h["lemma"].strip() and key == "speech_units" else "headword"
+        rows.candidate(sid, h["lemma"], h["language"], kind, stress=h["stress_positions"], entry_id=eid)
+        for t in e.get("kt", []):
+            rows.candidate(sid, t, "kt", "translation", entry_id=eid)
+    return len(entries)
+
+
+def load_library(rows, batch, sections):
+    """Пособия и тексты — библиотека: раздел целиком, без разметки на кандидатов (решение 7 этапа 4)."""
+    for i, x in enumerate(sections, 1):
+        kind = "textbook_section" if x["kind"] == "textbook" else "reading_text"
+        rows.entry(batch, i, kind, head=x["title"] or None, body="\n".join(x["text"]), location=x["location"],
+                   section=x["book"], parsed=x)
+    return len(sections)
+
+
 # ---------- Источники, файлы, пакеты ----------
 
-def register_sources(conn):
+def library_sources(parsed_dir):
+    out = []
+    for f in sorted((parsed_dir / "library").glob("*.json")):
+        data = json.loads(f.read_text(encoding="utf-8"))
+        if data:
+            out.append(library_source(f.stem, data[0]["book"], data[0]["kind"]))
+    return out
+
+
+def register_sources(conn, extra=()):
     ids = {}
-    for s in SOURCES:
+    for s in [*SOURCES, *extra]:
         row = conn.execute("SELECT id FROM src.sources WHERE title = %s", (s.title,)).fetchone()
         if row is None:
             row = conn.execute(
                 "INSERT INTO src.sources(title, author, kind, direction, content_type, languages, imported_languages,"
-                " redistribution_allowed, notes) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",
+                " redistribution_allowed, notes, source_role, rights_status)"
+                " VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",
                 (s.title, s.author, s.kind, s.direction, s.content_type, s.languages, s.imported_languages,
-                 s.redistribution_allowed, s.notes)).fetchone()
+                 s.redistribution_allowed, s.notes, s.source_role, s.rights_status)).fetchone()
         ids[s.key] = row[0]
     for code, title in AUTHORITIES.items():
         row = conn.execute("SELECT id FROM src.sources WHERE short_code = %s", (code,)).fetchone()
         if row is None:
-            row = conn.execute("INSERT INTO src.sources(title, kind, short_code, redistribution_allowed)"
-                               " VALUES (%s, 'external_authority', %s, false) RETURNING id", (title, code)).fetchone()
+            row = conn.execute("INSERT INTO src.sources(title, kind, short_code, redistribution_allowed, source_role,"
+                               " rights_status) VALUES (%s, 'external_authority', %s, false, 'external', 'not_needed')"
+                               " RETURNING id", (title, code)).fetchone()
         ids[code] = row[0]
     return ids
 
@@ -389,7 +456,7 @@ def main(argv=None):
             conn.execute("TRUNCATE src.review_groups CASCADE")
             conn.execute("TRUNCATE src.import_issues, src.lexeme_candidates, src.entry_senses, src.source_entries,"
                          " src.import_batches, src.source_files, src.sources CASCADE")
-        source_ids = register_sources(conn)
+        source_ids = register_sources(conn, library_sources(parsed_dir))
         rows = Rows({k: v for k, v in source_ids.items() if k in AUTHORITIES})
 
         # Файлы из отчёта конвертации: .doc (оригинал из архива) → .docx (с ним работали парсеры).
@@ -423,23 +490,31 @@ def main(argv=None):
                 " VALUES (%s, 'preview_ready', %s, %s, %s) RETURNING id",
                 (file_id, parser, version, Jsonb(summary or {}))).fetchone()[0]
 
-        keys_2015 = {phrase_key(e["kt"]["text_raw"])
-                     for e in json.loads((parsed_dir / "phraseology" / "фраз-сл-2015.json").read_text(encoding="utf-8"))
+        keys_2015 = {phrase_key(e["kt"]["text_raw"])        # основная — «отдельная книга» 2015-07
+                     for e in json.loads((parsed_dir / "phraseology" / "фраз-сл-2015-07.json").read_text(encoding="utf-8"))
                      if e["parse_status"] != "duplicate"}
+        appx_files = {sec["source_file"] for sec in json.loads(
+            (parsed_dir / "speech-culture" / "appendices.json").read_text(encoding="utf-8"))}
         krt_primary_keys = {head_key(e) for f in (parsed_dir / "krt-rus" / "2017").glob("*.json")
                             for e in json.loads(f.read_text(encoding="utf-8"))}
         speech_batches, totals = {}, Counter()
         for rule, file_id, docx_path in planned:
-            if rule.source == "speech" and docx_path.name.startswith("Козюме ве ...+ Приложения"):
+            if rule.source == "speech" and docx_path.name in appx_files and not rule.parsed:
+                # Раздел приложений, которого нет в основной редакции, грузится в пакет своего файла.
                 speech_batches[docx_path.name] = batch_for(file_id, "tools/phase0/parse_speech_culture.py")
             for rel in rule.parsed:
                 data = json.loads((parsed_dir / rel).read_text(encoding="utf-8"))
                 parser = {"rus_krt": "parse_rus_krt.py", "terminology": "parse_terminology.py",
                           "krt_rus": "parse_krt_rus.py", "lessons": "parse_lessons.py"}.get(rule.source, "")
                 if rule.source == "phraseology":
-                    parser = "parse_phraseology_2015.py" if rule.role == "primary" else "parse_phraseology.py"
+                    parser = "parse_phraseology_2015.py" if "2015" in rel else "parse_phraseology.py"
                 if rule.source in ("speech", "etiquette"):
                     parser = "parse_speech_culture.py"
+                parser = {"orthoepic": "parse_orthoepic.py", "thematic": "parse_thematic.py"}.get(rule.source, parser)
+                if rel.startswith("glossaries/"):
+                    parser = "parse_glossaries.py"
+                if rel.startswith("library/"):
+                    parser = "parse_library.py"
                 if rel.endswith("appendices.json"):       # грузятся после цикла: у них два файла-источника
                     speech_batches[docx_path.name] = batch_for(file_id, "tools/phase0/" + parser)
                     continue
@@ -450,9 +525,24 @@ def main(argv=None):
                     n = load_kt_ru_dictionary(rows, batch, data,
                                               primary_keys=None if rule.role == "primary" else krt_primary_keys)
                 elif rule.source == "phraseology":
-                    n = load_phraseology(rows, batch, data, keys_2015=None if rule.role == "primary" else keys_2015)
+                    if rule.role == "primary":
+                        n = load_phraseology(rows, batch, data)
+                    elif rel.endswith("фраз-сл-2015.json"):
+                        n = load_phraseology(rows, batch, data, keys_2015=keys_2015, only_missing=True,
+                                             note="only_in_previous_edition")
+                    else:
+                        n = load_phraseology(rows, batch, data, keys_2015=keys_2015)
                 elif rule.source == "lessons":
                     n = load_lessons(rows, batch, data)
+                elif rule.source == "orthoepic":
+                    load = load_front_matter if rel.endswith("front-matter.json") else load_orthoepic
+                    n = load(rows, batch, data)
+                elif rule.source == "thematic":
+                    n = load_ru_kt_dictionary(rows, batch, data)
+                elif rel.startswith("glossaries/"):
+                    n = load_glossary(rows, batch, data, rule.source)
+                elif rel.startswith("library/"):
+                    n = load_library(rows, batch, data)
                 elif rel.endswith("errors.json"):
                     n = load_errors(rows, batch, data)
                 else:

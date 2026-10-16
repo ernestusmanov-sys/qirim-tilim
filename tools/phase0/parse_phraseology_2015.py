@@ -34,8 +34,13 @@ from parse_rus_krt import plain, strip_acute
 from survey import run_kind
 
 ROOT = Path(r"D:\новая темка")
-SRC = ROOT / "phase0" / "docx" / "lessons-1-99" / "Фраз сл копия.docx"
-EDITION = "2015-05-11"
+# Основная с 2026-10-16 — «Фрзеол. сл. (отдельн. книга)» (2015-07-13, ноутбук; та же таблица, ≈11 000
+# фразеологизмов по предисловию). «Фраз сл копия» (2015-05-11) — для сверки: загрузчик берёт из неё
+# только записи, которых нет в основной. (файл, дата, имя результата); основная — последней.
+EDITIONS = [(ROOT / "phase0" / "docx" / "lessons-1-99" / "Фраз сл копия.docx", "2015-05-11", "фраз-сл-2015.json"),
+            (ROOT / "phase0" / "docx" / "speech-2015" / "Фрзеол. сл. (отдельн. книга).docx", "2015-07-13",
+             "фраз-сл-2015-07.json")]
+SRC, EDITION = EDITIONS[-1][:2]
 OUT = ROOT / "phase0" / "parsed" / "phraseology"
 OLD = OUT / "2012"
 RU_LABEL = re.compile(r"(?:шутл|ирон|книжн|уст|разг|прост|фольк|вульг|груб|неодобр|презр|"
@@ -193,6 +198,14 @@ def crosscheck_2012(entries):
 
 
 def main():
+    global SRC, EDITION
+    for SRC, EDITION, out_name in EDITIONS:
+        entries = parse_file()
+        (OUT / out_name).write_text(json.dumps(entries, ensure_ascii=False, indent=1), encoding="utf-8")
+    report(entries)
+
+
+def parse_file():
     d = docx.Document(SRC)
     table = d.tables[0]
     entries, section, out_of_order, prev_letter = [], None, [], ""
@@ -219,7 +232,13 @@ def main():
             e["duplicate_of"] = first_seen[k]
         else:
             first_seen[k] = e["location"]
-    (OUT / "фраз-сл-2015.json").write_text(json.dumps(entries, ensure_ascii=False, indent=1), encoding="utf-8")
+    global out_of_order_rows
+    out_of_order_rows = out_of_order
+    return entries
+
+
+def report(entries):
+    out_of_order = out_of_order_rows
 
     st = Counter(e["parse_status"] for e in entries)
     issues = Counter(i for e in entries for i in e["parse_issues"])
@@ -227,7 +246,7 @@ def main():
     cross, only_new, ru_diff, only_old = crosscheck_2012([e for e in entries if e["parse_status"] != "duplicate"])
     n = len(entries)
     L = ["# Фразеологический словарь (крт.-рус., редакция 2015) — итог разбора", "",
-         f"Источник: `Уроки 1-99\\Фраз сл копия.doc` ({EDITION}), таблица. Сверка — с редакцией 2012 г.",
+         f"Источник: `{SRC.name}` ({EDITION}), таблица. Сверка — с редакцией 2012 г.",
          "(`2012/`, разбор parse_phraseology.py).", "",
          "| Показатель | Значение |", "|---|---:|",
          f"| Записей | {n} |",

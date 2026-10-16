@@ -1070,7 +1070,7 @@ paths:
     get:
       tags: [admin-content]
       security: [{ bearerAuth: [] }]
-      summary: Item counts per material (lessons, speech_errors, speech_appendix, etiquette) and per type
+      summary: Item counts per material (lessons, speech_errors, speech_appendix, etiquette, textbooks, reading) and per type
       responses:
         '200': { description: OK }
 
@@ -1080,7 +1080,7 @@ paths:
       security: [{ bearerAuth: [] }]
       summary: Search library items (heading-only lesson blocks excluded)
       parameters:
-        - { name: material, in: query, schema: { type: string, enum: [lessons, speech_errors, speech_appendix, etiquette] } }
+        - { name: material, in: query, schema: { type: string, enum: [lessons, speech_errors, speech_appendix, etiquette, textbooks, reading] } }
         - { name: type, in: query, schema: { type: string }, description: 'lesson block / etiquette section type: dialogue, poem, proverbs, pair_list…' }
         - { name: q, in: query, schema: { type: string }, description: text search over heading and body }
         - { name: limit, in: query, schema: { type: integer, default: 30, maximum: 100 } }
