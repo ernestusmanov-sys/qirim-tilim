@@ -1,4 +1,9 @@
-"""Фаза 0: разбор крымскотатарско-русско-украинского словаря (3 части) в структуру src.*.
+"""Фаза 0: разбор крымскотатарско-русско-украинского словаря в структуру src.*.
+
+Редакции (09-owner-decisions.md, 2026-10-16): основная — «КРУ Лемара в печать от Эрнеса»
+(2017–2018, 34 файла по буквам). Предыдущая «КРУ Лемара в печать» (2017) разбирается целиком:
+её статьи, заглавий которых нет в основной, загрузчик берёт со статусом needs_review («чего не
+хватает — взять из предыдущей версии»). Редакция 2012 г. (3 части) разбирается для сверки.
 
 Отличия от рус.-крт. (parse_rus_krt.py), проверены на всех трёх частях:
   жирный   — крымскотатарский текст: заглавие, примеры с «~», цель отсылки;
@@ -29,9 +34,13 @@ from parse_rus_krt import (ACUTE, AUTHORITIES, fold_stress, parse_head, plain, s
                            strip_acute, labels_of)
 
 ROOT = Path(r"D:\новая темка")
-DOCX_DIR = ROOT / "phase0" / "docx" / "krt-rus-ukr"
+DOCX = ROOT / "phase0" / "docx"
 OUT = ROOT / "phase0" / "parsed" / "krt-rus"
-FILES = {"1 часть.docx": "2012-10-25", "2 часть.docx": "2012-10-25", "3 часть.docx": "2012-10-25"}
+# (папка конвертации, подпапка результата, какие файлы разбирать — None = все)
+EDITIONS = [("krt-rus-ukr-2017", "2017", None),
+            ("krt-rus-ukr-2017-prev", "2017-prev", None),
+            ("krt-rus-ukr", "2012", None)]
+FILES = {}          # «подпапка/имя .docx» → дата редакции (дата файла-оригинала), заполняется в main()
 
 REF_LABELS = ("см", "ср", "отриц. от", "ант", "гл. имена от", "гл. имя от", "понуд. от", "страд. от",
               "возвр. от", "взаимн. от", "прич. от", "деепр. от", "то же", "диал., см", "уменьш. от")
@@ -58,6 +67,26 @@ def head_digits_to_homonym(head_runs):
         if m:
             runs[-1:] = [(m.group(1), runs[-1][1]), (m.group(2), runs[-1][1] + "^")]
     return runs
+
+
+SENSE_NO_TAIL = re.compile(r"^(.*?)(\s+\d{1,2}\.\s*)$", re.S)
+
+
+def detach_sense_number(head_runs, body_runs):
+    """В редакции 2017 г. номер первого значения иногда набран жирным и прилипает к заглавию:
+    «[B:аба][B:1][B: 1.]» — это «аба¹, значение 1.», а не заглавие «аба1». Номер значения
+    («пробел, цифры, точка» в конце жирного) переносим в начало тела статьи обычным текстом."""
+    runs = list(head_runs)
+    while runs and not runs[-1][0].strip():
+        runs.pop()
+    if len(runs) > 1 and re.fullmatch(r"\s*\d{1,2}\.\s*", runs[-1][0]):   # «[B:ав][B:1][ ][B:1.]»
+        return runs[:-1], [(runs[-1][0].strip(), "")] + list(body_runs)
+    if runs:
+        m = SENSE_NO_TAIL.match(runs[-1][0])
+        if m and (m.group(1).strip() or len(runs) > 1):
+            runs[-1:] = [(m.group(1), runs[-1][1])] if m.group(1) else []
+            return runs, [(m.group(2).lstrip(), "")] + list(body_runs)
+    return head_runs, body_runs
 
 
 def expand_tilde_kt(text, lemma):
@@ -311,7 +340,8 @@ def ukrainian_continuation(seg):
 
 
 def parse_entry(e, ordinal, file_name):
-    head, body_runs, issues = parse_head(head_digits_to_homonym(e["head"]), e["body"])
+    head_runs, body_in = detach_sense_number(e["head"], e["body"])
+    head, body_runs, issues = parse_head(head_digits_to_homonym(head_runs), body_in)
     lemma = head["lemma"]
     body = fold_stress(body_runs)
     grammar = None
@@ -375,6 +405,8 @@ def parse_entry(e, ordinal, file_name):
         notes.append("headword_without_stress")
     if not any(s["translations"] or s["refs"] or s["examples"] for s in senses) and not phraseology:
         issues.append("no_translation")
+    if re.search(r"\d", lemma or ""):        # номер омонима или значения не отделился от заглавия
+        issues.append("headword_has_digits")
     full = plain(e["head"]) + plain(e["body"])
     if full.count("(") != full.count(")"):
         issues.append("unbalanced_parens")
@@ -394,18 +426,33 @@ def parse_entry(e, ordinal, file_name):
     }
 
 
+def edition_files():
+    """(путь .docx, подпапка результата) по отчёту конвертации; дата редакции — дата оригинала."""
+    import datetime
+    report = json.loads((DOCX / "conversion-report.json").read_text(encoding="utf-8"))
+    out = []
+    for group, sub, only in EDITIONS:
+        for item in report:
+            p = Path(item["docx"])
+            if item["group"] == group and (only is None or p.name in only):
+                FILES[f"{sub}/{p.name}"] = datetime.date.fromtimestamp(Path(item["source"]).stat().st_mtime).isoformat()
+                out.append((p, sub))
+    return out
+
+
 def main():
-    OUT.mkdir(parents=True, exist_ok=True)
     rows = []
-    for name in FILES:
-        _, entries, _ = extract_entries(docx.Document(DOCX_DIR / name))
+    for path, sub in edition_files():
+        name = f"{sub}/{path.name}"
+        (OUT / sub).mkdir(parents=True, exist_ok=True)
+        _, entries, _ = extract_entries(docx.Document(path))
         parsed = [parse_entry(e, i + 1, name) for i, e in enumerate(entries)]
         seen = Counter((p["headword"]["lemma"], p["headword"]["homonym"]) for p in parsed)
         for p in parsed:
             if seen[(p["headword"]["lemma"], p["headword"]["homonym"])] > 1:
                 p["parse_issues"].append("dup_headword")
                 p["parse_status"] = "needs_review"
-        (OUT / (Path(name).stem + ".json")).write_text(json.dumps(parsed, ensure_ascii=False, indent=1),
+        (OUT / sub / (path.stem + ".json")).write_text(json.dumps(parsed, ensure_ascii=False, indent=1),
                                                        encoding="utf-8")
         ok = sum(p["parse_status"] == "auto_parsed" for p in parsed)
         c = lambda f: sum(f(p) for p in parsed)

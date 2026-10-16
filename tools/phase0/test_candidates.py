@@ -93,3 +93,14 @@ def test_cleaning_labels_never_removes_the_translation_itself():
     labels, ru, _, _ = ru_translations(spans)
     assert ru == ["этн. орнаментальный мотив крт. войлочного ковра"]
     assert labels == ["этн. орнаментальный мотив крт. войлочного ковра"]
+
+
+def test_bold_sense_number_is_not_part_of_headword():
+    # КРУ 2017: номер первого значения набран жирным и прилипал к заглавию — «аба1 1.»
+    from parse_krt_rus import detach_sense_number
+    head, body = detach_sense_number([("аба", "B"), ("1", "B"), (" 1.", "B")], [(" ткань", "")])
+    assert head == [("аба", "B"), ("1", "B")] and body[0] == ("1.", "")
+    head, body = detach_sense_number([("ав", "B"), ("1", "B"), (" ", ""), ("1.", "B")], [(" охота", "")])
+    assert head == [("ав", "B"), ("1", "B"), (" ", "")] and body[0] == ("1.", "")
+    head, _ = detach_sense_number([("аба", "B"), ("2", "B")], [])     # индекс омонима без точки — остаётся
+    assert head == [("аба", "B"), ("2", "B")]

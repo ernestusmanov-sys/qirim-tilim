@@ -34,7 +34,9 @@ SOURCES = [
     Source("rus_krt", "Русско-крымскотатарский словарь", "owner_dictionary", "general_dictionary",
            "ru_to_kt", ["ru", "kt"], ["ru", "kt"]),
     Source("krt_rus", "Крымскотатарско-русско-украинский словарь", "owner_dictionary", "general_dictionary",
-           "multilingual", ["kt", "ru", "uk"], ["kt", "ru"], notes="Украинская часть не импортируется."),
+           "multilingual", ["kt", "ru", "uk"], ["kt", "ru"],
+           notes="Основная редакция — «КРУ Лемара в печать от Эрнеса» (2017–2018); статьи, которых в ней нет,"
+                 " — из «КРУ Лемара в печать» (needs_review). Украинская часть не импортируется."),
     Source("terminology", "Терминологический словарь", "owner_dictionary", "terminology",
            "ru_to_kt", ["ru", "kt"], ["ru", "kt"], author=None,
            notes="Папка «ТЕРМИНОЛОГИЧЕСКИЙ ОТ ДИЛЯВЕРА»; С «селекция» — Я — черновик (needs_review)."),
@@ -80,8 +82,14 @@ def classify(group, docx_name):
         if docx_name.startswith("Предисл"):
             return FileRule("rus_krt", "not_imported", notes="Предисловие")
         return FileRule("rus_krt", "comparison", notes="Более ранняя редакция тома 1")
+    if group == "krt-rus-ukr-2017":           # «КРУ Лемара в печать от Эрнеса» — основная (2026-10-16)
+        return FileRule("krt_rus", "primary", stem.split(" - ")[-1].rstrip("+"), [f"krt-rus/2017/{stem}.json"])
+    if group == "krt-rus-ukr-2017-prev":      # «КРУ Лемара в печать» — предыдущая редакция 2017 г.
+        return FileRule("krt_rus", "comparison", stem.split(" - ")[-1].rstrip("+"), [f"krt-rus/2017-prev/{stem}.json"],
+                        notes="Записи грузятся только те, заглавий которых нет в основной, — needs_review"
+                              " (решение 2026-10-16: «чего не хватает — взять из предыдущей версии»)")
     if group == "krt-rus-ukr":
-        return FileRule("krt_rus", "primary", stem, [f"krt-rus/{stem}.json"])
+        return FileRule("krt_rus", "comparison", stem, notes="Редакция 2012 г., для сверки")
     if group == "terminology":
         return FileRule("terminology", "primary", stem.upper(), [f"terminology/{stem}.json"])
     if group == "phraseology":

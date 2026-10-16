@@ -178,12 +178,26 @@ def load_ru_kt_dictionary(rows, batch, entries):
     return len(entries)
 
 
-def load_kt_ru_dictionary(rows, batch, entries):
-    """крт.-рус.: крымскотатарское заглавие (кандидат headword), русские переводы-кандидаты."""
+def head_key(e):
+    """Ключ заглавия для сверки редакций: лемма без ударения и регистра (номер омонима не учитывается —
+    в разных редакциях омонимы бывают пронумерованы по-разному, а номер иногда прилипает к лемме)."""
+    return re.sub(r"[\d\s.]+$", "", re.sub("\u0301", "", (e["headword"]["lemma"] or "").lower())).strip()
+
+
+def load_kt_ru_dictionary(rows, batch, entries, *, primary_keys=None):
+    """крт.-рус.: крымскотатарское заглавие (кандидат headword), русские переводы-кандидаты.
+
+    primary_keys — для предыдущей редакции: грузятся только статьи, заглавий которых нет в основной,
+    со статусом needs_review и пометкой only_in_previous_edition."""
+    if primary_keys is not None:
+        entries = [e for e in entries if head_key(e) not in primary_keys]
     for i, e in enumerate(entries, 1):
+        status, notes = e["parse_status"], list(e.get("parse_notes", []))
+        if primary_keys is not None:
+            status, notes = "needs_review", notes + ["only_in_previous_edition"]
         eid = rows.entry(batch, i, "dictionary_entry", head=e["headword_raw"], body=e["body_raw"],
-                         hspans=e["headword_spans"], bspans=e["body_spans"], status=e["parse_status"],
-                         issues=e["parse_issues"], notes=e.get("parse_notes", []), location=e["location"],
+                         hspans=e["headword_spans"], bspans=e["body_spans"], status=status,
+                         issues=e["parse_issues"], notes=notes, location=e["location"],
                          section=(e["headword"]["lemma"][:1] or "").upper() or None, parsed=strip_spans(e))
         first = None
         for s in e["senses"]:
@@ -409,6 +423,8 @@ def main(argv=None):
         keys_2015 = {phrase_key(e["kt"]["text_raw"])
                      for e in json.loads((parsed_dir / "phraseology" / "фраз-сл-2015.json").read_text(encoding="utf-8"))
                      if e["parse_status"] != "duplicate"}
+        krt_primary_keys = {head_key(e) for f in (parsed_dir / "krt-rus" / "2017").glob("*.json")
+                            for e in json.loads(f.read_text(encoding="utf-8"))}
         speech_batches, totals = {}, Counter()
         for rule, file_id, docx_path in planned:
             if rule.source == "speech" and docx_path.name.startswith("Козюме ве ...+ Приложения"):
@@ -428,7 +444,8 @@ def main(argv=None):
                 if rule.source in ("rus_krt", "terminology"):
                     n = load_ru_kt_dictionary(rows, batch, data)
                 elif rule.source == "krt_rus":
-                    n = load_kt_ru_dictionary(rows, batch, data)
+                    n = load_kt_ru_dictionary(rows, batch, data,
+                                              primary_keys=None if rule.role == "primary" else krt_primary_keys)
                 elif rule.source == "phraseology":
                     n = load_phraseology(rows, batch, data, keys_2015=None if rule.role == "primary" else keys_2015)
                 elif rule.source == "lessons":

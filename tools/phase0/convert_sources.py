@@ -19,11 +19,16 @@ from pathlib import Path
 ROOT = Path(r"D:\новая темка")
 ARCHIVE = ROOT / "Сейран оджа АРХИВ" / "Компьютер"
 DOCS = ARCHIVE / "Мои документы"
+NOTEBOOK = ROOT / "Сейран оджа АРХИВ" / "Ноутбук"
 OUT_DIR = ROOT / "phase0" / "docx"
 
-# Первичные источники, утверждённые владельцем (docs/architecture/09-owner-decisions.md).
+# Источники, утверждённые владельцем (docs/architecture/09-owner-decisions.md), и их ранние редакции.
 SOURCES = {
-    "krt-rus-ukr": DOCS / "Крт.-Рус.-Укр.сл.(1,2,3 том)",
+    "krt-rus-ukr": DOCS / "Крт.-Рус.-Укр.сл.(1,2,3 том)",            # 2012 — для сверки
+    # Основная редакция с 2026-10-16 (16-archive-rescan.md, решение владельца 1): «от Эрнеса»;
+    # недостающее (буква Ц) — из предыдущей редакции «в печать».
+    "krt-rus-ukr-2017": NOTEBOOK / "КРУ Лемара в печать от Эрнеса",
+    "krt-rus-ukr-2017-prev": NOTEBOOK / "КРУ Лемара в печать",
     "rus-krt": DOCS / "Рус.-Крт.сл.(1,2 том и др.)",
     "terminology": DOCS / "БОЛ ТЕРМИН СЛОВАРЬ" / "ТЕРМИНОЛОГИЧЕСКИЙ ОТ ДИЛЯВЕРА",
     "lessons-1-99": ROOT / "Уроки 1-99",
