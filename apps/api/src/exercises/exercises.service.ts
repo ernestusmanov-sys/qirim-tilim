@@ -4,7 +4,7 @@ import { Actor } from "../auth/auth.guard";
 import { DbService } from "../db/db.service";
 import { LessonsService } from "../lessons/lessons.service";
 import { ExerciseRow, ExerciseViews } from "./exercise-views.service";
-import { grade, Response } from "./grade";
+import { grade, Response } from "@qirim/answer-check";
 import { EMPTY_CONFIG, ExerciseType, parseConfig, SCHEMA_VERSION, wordRefs } from "./types";
 
 /**

@@ -13,7 +13,8 @@
     "migrate:up": "tsx scripts/migrate.ts",
     "migrate:status": "tsx scripts/migrate.ts --status",
     "dev:keys": "tsx scripts/dev-keys.ts",
-    "user:create": "tsx scripts/create-user.ts"
+    "user:create": "tsx scripts/create-user.ts",
+    "postinstall": "tsc -p ../../packages/answer-check && tsc -p ../../packages/srs"
   },
   "dependencies": {
     "@nestjs/common": "^11.1.6",
@@ -21,6 +22,8 @@
     "@nestjs/jwt": "^11.0.0",
     "@nestjs/platform-express": "^11.1.6",
     "@node-rs/argon2": "^2.0.2",
+    "@qirim/answer-check": "file:../../packages/answer-check",
+    "@qirim/srs": "file:../../packages/srs",
     "pg": "^8.16.3",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",

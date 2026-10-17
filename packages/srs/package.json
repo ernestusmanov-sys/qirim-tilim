@@ -1,0 +1,10 @@
+{
+  "name": "@qirim/srs",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Интервальное повторение, XP и серии: общий код API и приложения",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "react-native": "src/index.ts",
+  "files": ["dist", "src"]
+}

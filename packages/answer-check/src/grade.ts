@@ -1,5 +1,5 @@
 import { AnswerRule, checkAnswer, CheckResult, normalize } from "./answer-check";
-import { BLANK, ExerciseType } from "./types";
+import { BLANK, ExerciseType } from "./exercise-types";
 
 /**
  * Упражнение «глазами ученика» и проверка ответа (этап 5, шаги 1–4). Чистые функции без базы:

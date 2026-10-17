@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": { "types": ["jest"], "noEmit": true },
+  "include": ["answer-check/src", "answer-check/test", "srs/src", "srs/test"]
+}

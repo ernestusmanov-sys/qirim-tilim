@@ -9,6 +9,22 @@ on:
   pull_request:
 
 jobs:
+  packages:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: packages/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
   api:
     runs-on: ubuntu-latest
     defaults:

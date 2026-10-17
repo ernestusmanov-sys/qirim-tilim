@@ -1,6 +1,6 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { DbService } from "../db/db.service";
-import { DictWord, present } from "./grade";
+import { DictWord, present } from "@qirim/answer-check";
 import { ExerciseType, parseConfig, wordRefs } from "./types";
 
 export interface ExerciseRow {

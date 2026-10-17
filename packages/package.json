@@ -1,0 +1,17 @@
+{
+  "name": "@qirim/packages-tooling",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Сборка и тесты общих пакетов (answer-check, srs). Сами пакеты зависимостей не имеют.",
+  "scripts": {
+    "build": "tsc -p answer-check && tsc -p srs",
+    "typecheck": "tsc -p answer-check --noEmit && tsc -p srs --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "test": "jest"
+  },
+  "devDependencies": {
+    "@types/jest": "^30.0.0",
+    "jest": "^30.0.5",
+    "ts-jest": "^29.4.1",
+    "typescript": "^5.9.2"
+  }
+}

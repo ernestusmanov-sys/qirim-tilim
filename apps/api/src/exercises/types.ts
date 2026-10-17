@@ -1,3 +1,4 @@
+import { BLANK, ExerciseType as SharedType } from "@qirim/answer-check";
 import { z } from "zod";
 
 /**
@@ -13,7 +14,7 @@ export const SCHEMA_VERSION = 1;
 const Kt = z.string().trim().max(2000);
 const Ru = z.string().trim().max(4000);
 const Uuid = z.string().uuid();
-export const BLANK = "___";
+export { BLANK };
 
 /** Принимаемый ответ (раздел 20 ТЗ): основной, допустимый, дополнительный (принимается, не
  * показывается), недопустимый (с подсказкой, почему нет). */
@@ -112,6 +113,12 @@ export const EXERCISE_CONFIG = {
 
 export type ExerciseType = keyof typeof EXERCISE_CONFIG;
 export const EXERCISE_TYPES = Object.keys(EXERCISE_CONFIG) as ExerciseType[];
+
+/** Список типов совпадает с общим пакетом (`packages/answer-check`): лишний или пропущенный тип —
+ * ошибка компиляции, а не расхождение между проверкой в API и в приложении. */
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never;
+const sameTypes: Same<ExerciseType, SharedType> = true;
+void sameTypes;
 
 /** Пустые заготовки: «Добавить упражнение» создаёт её, автор заполняет. */
 export const EMPTY_CONFIG: Record<ExerciseType, unknown> = {

@@ -1,4 +1,4 @@
-import { checkAnswer, damerauLevenshtein, expandOptional, normalize } from "../src/exercises/answer-check";
+import { checkAnswer, damerauLevenshtein, expandOptional, normalize } from "../src/answer-check";
 
 /** Проверка ответа (этап 5, шаг 2): без базы — чистые функции, которые пойдут и в приложение. */
 describe("нормализация", () => {
