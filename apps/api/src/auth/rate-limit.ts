@@ -14,6 +14,8 @@ const WINDOW_MS = 10 * 60_000;
 /** Не больше стольких адресов в памяти: при переполнении вытесняются самые старые (Map хранит порядок вставки). */
 const MAX_KEYS = 50_000;
 const SWEEP_MS = 60_000;
+/** Сколько ключей просмотреть, освобождая место, — не весь словарь на каждом запросе. */
+const EVICT_SCAN = 1000;
 const hits = new Map<string, number[]>();
 let lastSweep = 0;
 
@@ -40,8 +42,9 @@ export function clientKey(ip: string | undefined): string {
   return `${groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(":")}::/64`;
 }
 
-export function rateLimit(req: Request, bucket: string) {
-  const limit = Number(process.env.AUTH_RATE_LIMIT ?? 20);
+export function rateLimit(req: Request, bucket: string, maxKeys = MAX_KEYS) {
+  const configured = Number(process.env.AUTH_RATE_LIMIT ?? 20);
+  const limit = Number.isInteger(configured) && configured > 0 ? configured : 20;
   const key = `${bucket}:${clientKey(req.ip)}`;
   const now = Date.now();
   if (now - lastSweep > SWEEP_MS) {
@@ -52,17 +55,22 @@ export function rateLimit(req: Request, bucket: string) {
   if (recent.length >= limit) {
     throw new HttpException("Слишком много попыток — подождите несколько минут", HttpStatus.TOO_MANY_REQUESTS);
   }
+  // Переполнение: освобождаем место, вытесняя самые старые ключи, но не те, что упёрлись в лимит
+  // (иначе перебор с множества адресов сбрасывал бы собственную блокировку). Проход ограничен; если
+  // места так и нет — новый адрес получает отказ: граница памяти жёсткая.
+  if (!hits.has(key) && hits.size >= maxKeys) {
+    let steps = 0;
+    for (const [k, v] of hits) {
+      if (hits.size < maxKeys || ++steps > EVICT_SCAN) break;
+      if (v.length < limit) hits.delete(k);
+    }
+    if (hits.size >= maxKeys) {
+      throw new HttpException("Слишком много попыток — подождите несколько минут", HttpStatus.TOO_MANY_REQUESTS);
+    }
+  }
   recent.push(now);
   hits.delete(key);          // в конец очереди вытеснения
   hits.set(key, recent);
-  // Переполнение: вытесняем самые старые ключи, но не те, что упёрлись в лимит, — иначе перебор с
-  // множества адресов сбрасывал бы собственную блокировку.
-  if (hits.size > MAX_KEYS) {
-    for (const [k, v] of hits) {
-      if (hits.size <= MAX_KEYS) break;
-      if (v.length < limit) hits.delete(k);
-    }
-  }
 }
 
 /** Тестам — сбросить счётчики. */

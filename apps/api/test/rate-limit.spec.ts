@@ -1,4 +1,5 @@
-import { clientKey } from "../src/auth/rate-limit";
+import type { Request } from "express";
+import { clientKey, rateLimit, resetRateLimit } from "../src/auth/rate-limit";
 
 /** Ключ ограничения частоты: IPv4 — адрес, IPv6 — сеть /64 (ревью безопасности 6d920f1). */
 describe("clientKey", () => {
@@ -22,5 +23,26 @@ describe("clientKey", () => {
     expect(clientKey("1::2:3:4:5:6:7")).toBe("1:0:2:3::/64");
     expect(clientKey("::ffff:10.0.0.1")).toBe("10.0.0.1");
     expect(clientKey("2001:db8:0:5::1.2.3.4")).toBe(k);
+  });
+});
+
+describe("граница памяти", () => {
+  const req = (ip: string) => ({ ip }) as Request;
+  afterEach(() => { resetRateLimit(); delete process.env.AUTH_RATE_LIMIT; });
+
+  it("переполнение: вытесняются незаблокированные; заблокированные остаются; места нет — отказ новому", () => {
+    process.env.AUTH_RATE_LIMIT = "1";
+    resetRateLimit();
+    rateLimit(req("10.0.0.1"), "t", 2);                       // 10.0.0.1 упёрся в лимит
+    rateLimit(req("10.0.0.2"), "t", 2);                       // и 10.0.0.2
+    expect(() => rateLimit(req("10.0.0.3"), "t", 2)).toThrow("Слишком много попыток");   // все заблокированы — места нет
+    expect(() => rateLimit(req("10.0.0.1"), "t", 2)).toThrow("Слишком много попыток");   // блокировка не сброшена
+  });
+
+  it("неверный AUTH_RATE_LIMIT — значение по умолчанию", () => {
+    process.env.AUTH_RATE_LIMIT = "-5";
+    resetRateLimit();
+    for (let i = 0; i < 20; i++) rateLimit(req("10.0.0.9"), "u");
+    expect(() => rateLimit(req("10.0.0.9"), "u")).toThrow("Слишком много попыток");
   });
 });
