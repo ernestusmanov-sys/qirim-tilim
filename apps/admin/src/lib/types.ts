@@ -534,7 +534,7 @@ export interface GrammarTopic {
 // ---------------------------------------------------------------- «Библиотека» (этап 4, шаг 3)
 
 export type LibraryMaterial = "lessons" | "speech_errors" | "speech_appendix" | "etiquette" | "textbooks" | "reading";
-export type InsertAs = "example" | "table" | "dialogue" | "reading";
+export type InsertAs = "example" | "table" | "dialogue" | "reading" | "find_error";
 
 export interface LibraryItem {
   id: string;

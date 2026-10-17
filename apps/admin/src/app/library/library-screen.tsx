@@ -180,7 +180,7 @@ function Insert({ x, lessonId, onInserted }: { x: LibraryDetail; lessonId: strin
     setMsg(null);
     try {
       const r = await api.libraryInsert(x.id, { lesson_id: target, as: format });
-      setMsg({ kind: "ok", lesson: target, text: `Вставлено ${INSERT_AS[format]}${r.truncated ? ` (не поместилось строк: ${r.truncated} — добавьте вторым блоком)` : ""}. Текст скопирован в блок, ссылка на запись сохранена.` });
+      setMsg({ kind: "ok", lesson: target, text: `Вставлено ${INSERT_AS[format]}${r.truncated ? ` (не поместилось строк: ${r.truncated} — добавьте вторым блоком)` : ""}. ${format === "find_error" ? " Упражнение — черновик: проверьте слово с ошибкой и объяснение." : " Текст скопирован в блок, ссылка на запись сохранена."}` });
       onInserted();
     } catch (e) {
       setMsg({ kind: "error", text: e instanceof ApiError ? e.message : "Не удалось вставить" });

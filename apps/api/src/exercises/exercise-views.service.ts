@@ -19,16 +19,19 @@ export class ExerciseViews {
     const ids = [...new Set(rows.flatMap((r) => wordRefs(r.exercise_type, r.config).map((w) => w.lexeme_id)))];
     const words = await this.words(ids, opts.approvedOnly);
     const readingIds = rows.map((r) => r.config.reading_block_id).filter(Boolean).map(String);
-    const readings = new Map<string, { kt: string; title: string }>();
+    // Текст «вопроса к тексту» — только из блока «чтение» того же урока: чужой блок не показывается
+    // (ревью безопасности 87007e8 — его правят без возврата этого урока в черновик).
+    const readings = new Map<string, { kt: string; title: string; lesson_id: string }>();
     if (readingIds.length) {
       for (const b of await this.db.query<{ id: string; lesson_id: string; props: { kt: string; title: string } }>(
         `SELECT id, lesson_id, props FROM content.lesson_blocks WHERE id = ANY($1::uuid[]) AND block_type = 'reading'`, [readingIds])) {
-        readings.set(b.id, b.props);
+        readings.set(b.id, { ...b.props, lesson_id: b.lesson_id });
       }
     }
     return rows.map((r) => {
       const parsed = parseConfig(r.exercise_type, r.config);
-      const presented = present(r, words, readings);
+      const own = new Map([...readings].filter(([, b]) => b.lesson_id === r.lesson_id));
+      const presented = present(r, words, own);
       const problems = [...(parsed.ok ? [] : parsed.errors), ...(parsed.ok ? presented.problems : [])];
       return { ...r, problems, presented, ready: problems.length === 0 };
     });

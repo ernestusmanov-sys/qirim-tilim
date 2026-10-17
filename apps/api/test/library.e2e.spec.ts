@@ -110,7 +110,7 @@ describe("библиотека", () => {
     expect(p.formats).toEqual(["example", "table", "reading"]);
     expect((await http().get(`/admin/library/${ids.dialogue}`).set(as("author"))).body.formats).toEqual(["dialogue", "reading"]);
     const e = (await http().get(`/admin/library/${ids.error}`).set(as("author"))).body;
-    expect(e).toMatchObject({ material: "speech_errors", wrong: ["Ярдым косьтердинъиз"], right: ["Ярдым эттинъиз"], formats: ["reading"] });
+    expect(e).toMatchObject({ material: "speech_errors", wrong: ["Ярдым косьтердинъиз"], right: ["Ярдым эттинъиз"], formats: ["reading", "find_error"] });
   });
 
   it("вставка в урок: копия текста и ссылка на запись; материал не меняется; «где используется»", async () => {

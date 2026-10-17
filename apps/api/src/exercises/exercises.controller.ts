@@ -44,6 +44,12 @@ export class ExercisesController {
     return this.exercises.create(id, b.exercise_type as ExerciseType, b.config, b.title, b.position, req.actor);
   }
 
+  @Post("lessons/:id/exercises/from-words")
+  @Roles(...CONTENT_WRITE)
+  fromWords(@Param("id", Id) id: string, @Req() req: AuthedRequest) {
+    return this.exercises.fromWords(id, req.actor);
+  }
+
   @Get("exercises/:id")
   @Roles(...REVIEW_READ)
   get(@Param("id", Id) id: string) {

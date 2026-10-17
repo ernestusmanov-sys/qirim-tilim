@@ -2,6 +2,7 @@ import { BadRequestException, Inject, Injectable, NotFoundException } from "@nes
 import { Actor } from "../auth/auth.guard";
 import { DbService } from "../db/db.service";
 import { BlockType } from "../lessons/blocks";
+import { ExercisesService } from "../exercises/exercises.service";
 import { LessonsService } from "../lessons/lessons.service";
 
 /**
@@ -25,7 +26,7 @@ const KIND_TO_MATERIAL = Object.fromEntries(Object.entries(MATERIALS).map(([m, v
 /** Служебные блоки уроков — заголовки без текста — в библиотеку не попадают. */
 const SKIP_TYPES = ["heading_only", "lesson_heading"];
 
-export type InsertAs = "example" | "table" | "dialogue" | "reading";
+export type InsertAs = "example" | "table" | "dialogue" | "reading" | "find_error";
 const LIMITS = { example: 40, table: 60, dialogue: 60 };
 
 interface EntryRow {
@@ -48,6 +49,7 @@ export class LibraryService {
   constructor(
     @Inject(DbService) private readonly db: DbService,
     @Inject(LessonsService) private readonly lessons: LessonsService,
+    @Inject(ExercisesService) private readonly exercises: ExercisesService,
   ) {}
 
   async summary() {
@@ -94,6 +96,12 @@ export class LibraryService {
     const v = this.view(await this.row(id));
     if (!this.formats(v).includes(as)) throw new BadRequestException("Этот материал так не вставить — выберите другой вид блока");
     const source = { kind: "library" as const, ref: id, label: v.label.slice(0, 500) };
+    if (as === "find_error") {                    // этап 5, шаг 5: «ошибка → правильно» → упражнение «найди ошибку»
+      const config = findErrorConfig(v.wrong ?? [], v.right ?? [], v.text.join(" "), source);
+      if (!config) throw new BadRequestException("В примере не найдены ошибочный и правильный вариант");
+      const { id: exerciseId, block_id } = await this.exercises.create(lessonId, "find_error", config, "Найдите ошибку", position, actor);
+      return { block_id, exercise_id: exerciseId, truncated: 0 };
+    }
     const pairs = v.pairs.filter((p) => p.kt);
     let props: Record<string, unknown>;
     let truncated = 0;
@@ -143,11 +151,12 @@ export class LibraryService {
     };
   }
 
-  private formats(v: { type: string; pairs: Pair[]; text: string[] }): InsertAs[] {
+  private formats(v: { type: string; pairs: Pair[]; text: string[]; wrong?: string[]; right?: string[] }): InsertAs[] {
     const out: InsertAs[] = [];
     if (v.pairs.some((p) => p.kt)) out.push("example", "table");
     if (v.type === "dialogue") out.push("dialogue");
     if (v.text.join("").trim()) out.push("reading");
+    if (v.type === "error" && findErrorConfig(v.wrong ?? [], v.right ?? [], "", null)) out.push("find_error");
     return out;
   }
 }
@@ -163,6 +172,23 @@ function pairsOf(material: Material, p: Record<string, unknown>): Pair[] {
     return (p.formulas as Array<{ kt?: unknown; ru?: unknown }>).map((x) => ({ kt: join(x.kt), ru: String(x.ru ?? "").trim() }));
   }
   return [];
+}
+
+/**
+ * «Ярдым косьтердинъиз» → «Ярдым эттинъиз»: предложение — ошибочный вариант, слово с ошибкой — первое,
+ * которое отличается от правильного; правильное — слово на том же месте (если число слов разное — весь
+ * правильный вариант). Объяснение — текст примера из «Культуры речи».
+ */
+export function findErrorConfig(wrong: string[], right: string[], explanation: string, source: unknown) {
+  const w = (wrong[0] ?? "").trim(), r = (right[0] ?? "").trim();
+  if (!w || !r) return null;
+  const wt = w.split(/\s+/), rt = r.split(/\s+/);
+  const norm = (x: string) => x.toLowerCase().replace(/[.,!?;:«»"]/g, "");
+  let i = wt.findIndex((t, k) => norm(t) !== norm(rt[k] ?? ""));
+  if (i < 0) return null;
+  if (i >= wt.length) i = wt.length - 1;
+  const correction = wt.length === rt.length ? rt[i] : r;
+  return { sentence: w.slice(0, 2000), error_index: i, correction: correction.slice(0, 2000), explanation: explanation.slice(0, 4000), source };
 }
 
 /** Реплики диалога: строки, начинающиеся с тире; у «Этикета» реплики в одном абзаце через « - ». */

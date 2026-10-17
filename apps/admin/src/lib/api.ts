@@ -191,6 +191,8 @@ export const api = {
   blockDelete: (id: string) => request<{ deleted: boolean }>(`/admin/lesson-blocks/${encodeURIComponent(id)}`, { method: "DELETE" }),
   exerciseCreate: (lessonId: string, body: { exercise_type: ExerciseType; title?: string; config?: unknown; position?: number }) =>
     request<{ id: string; block_id: string }>(`/admin/lessons/${encodeURIComponent(lessonId)}/exercises`, { method: "POST", body: JSON.stringify(body) }),
+  exercisesFromWords: (lessonId: string) =>
+    request<{ created: number; ids: string[] }>(`/admin/lessons/${encodeURIComponent(lessonId)}/exercises/from-words`, { method: "POST" }),
   exercisePatch: (id: string, body: { title?: string; config?: unknown }) =>
     request<{ changed: number }>(`/admin/exercises/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) }),
   exerciseCheck: (id: string, response: ExerciseResponse) =>

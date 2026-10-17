@@ -107,6 +107,37 @@ export class ExercisesService {
     });
   }
 
+  /**
+   * Заготовки из карточек слов урока (шаг 5): на каждое слово — «выбрать перевод» (неверные варианты —
+   * другие слова урока) и «ввести перевод»; на урок — «сопоставить» (до 8 пар). Уже сделанные по этому
+   * слову и типу — не повторяются. Заготовка — обычное упражнение: автор правит, проверяющий проверяет.
+   */
+  async fromWords(lessonId: string, actor: Actor) {
+    const cards = await this.db.query<{ lexeme_id: string; sense_id: string | null }>(
+      `SELECT DISTINCT ON (props->>'lexeme_id') props->>'lexeme_id' AS lexeme_id, props->>'sense_id' AS sense_id
+       FROM content.lesson_blocks WHERE lesson_id = $1 AND block_type = 'word_card' AND props->>'lexeme_id' IS NOT NULL
+       ORDER BY props->>'lexeme_id', "order"`, [lessonId]);
+    if (!cards.length) throw new BadRequestException("В уроке нет карточек слов — заготовки делаются из них");
+    const have = await this.db.query<{ exercise_type: string; lexeme_id: string | null }>(
+      `SELECT exercise_type, config->'word'->>'lexeme_id' AS lexeme_id FROM content.exercises WHERE lesson_id = $1`, [lessonId]);
+    const done = new Set(have.map((h) => `${h.exercise_type}:${h.lexeme_id}`));
+    const word = (c: { lexeme_id: string; sense_id: string | null }) => (c.sense_id ? { lexeme_id: c.lexeme_id, sense_id: c.sense_id } : { lexeme_id: c.lexeme_id });
+    const created: string[] = [];
+    for (const c of cards) {
+      const others = cards.filter((x) => x.lexeme_id !== c.lexeme_id).slice(0, 3).map(word);
+      if (others.length >= 2 && !done.has(`choose_translation:${c.lexeme_id}`)) {
+        created.push((await this.create(lessonId, "choose_translation", { direction: "kt_to_ru", word: word(c), distractors: others }, "", undefined, actor)).id);
+      }
+      if (!done.has(`type_answer:${c.lexeme_id}`)) {
+        created.push((await this.create(lessonId, "type_answer", { direction: "ru_to_kt", word: word(c), answers: [] }, "", undefined, actor)).id);
+      }
+    }
+    if (cards.length >= 3 && !have.some((h) => h.exercise_type === "match")) {
+      created.push((await this.create(lessonId, "match", { pairs: cards.slice(0, 8).map(word) }, "", undefined, actor)).id);
+    }
+    return { created: created.length, ids: created };
+  }
+
   /** Проверить ответ — как его проверит приложение (предпросмотр «глазами ученика»). */
   async check(id: string, response: Response) {
     const v = await this.get(id);

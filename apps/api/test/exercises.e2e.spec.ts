@@ -166,6 +166,55 @@ describe("урок и упражнения", () => {
     expect(await one("SELECT count(*)::int AS n FROM content.exercises WHERE id = $1", [ids.choose])).toEqual({ n: 0 });
   });
 
+  it("вопрос к тексту: текст только из «чтения» своего урока; копия ссылается на своё «чтение»", async () => {
+    const reading = (await http().post(`/admin/lessons/${ids.lesson}/blocks`).set(as("author"))
+      .send({ block_type: "reading", props: { title: "Мераба", kt: "Мераба, агъа!", ru: "" } })).body.id;
+    const q = (await create(ids.lesson, { exercise_type: "reading_question", config: { reading_block_id: reading,
+      question: "Кому говорят «мераба»?", correct: "старшему брату", distractors: ["сестре"] } })).body.id;
+    expect((await http().get(`/admin/exercises/${q}`).set(as("author"))).body.presented.task.text).toBe("Мераба, агъа!");
+    const copy = (await http().post(`/admin/course/lessons/${ids.lesson}/copy`).set(as("author")).send({})).body.id;
+    const copied = await one("SELECT e.config->>'reading_block_id' AS r, b.lesson_id FROM content.exercises e JOIN content.lesson_blocks b ON b.id = (e.config->>'reading_block_id')::uuid WHERE e.lesson_id = $1 AND e.exercise_type = 'reading_question'", [copy]);
+    expect(copied).toMatchObject({ lesson_id: copy });
+    expect(copied.r).not.toBe(reading);
+    // Ссылку на чужое «чтение» не сохранить; а если она всё же есть в базе — текст не показывается.
+    const other = (await one("SELECT id FROM content.exercises WHERE lesson_id = $1 AND exercise_type = 'reading_question'", [copy])).id;
+    expect((await patch(other, { config: { reading_block_id: reading, question: "?", correct: "а", distractors: ["б"] } })).status).toBe(400);
+    await db.query("UPDATE content.exercises SET config = jsonb_set(config, '{reading_block_id}', to_jsonb($2::text)) WHERE id = $1", [other, reading]);
+    const v = (await http().get(`/admin/exercises/${other}`).set(as("author"))).body;
+    expect(v.problems).toContain("блок «чтение» не найден в уроке");
+    expect(v.presented.task.text).toBe("");
+  });
+
+  it("заготовки из карточек слов: выбрать и ввести перевод на слово, сопоставить на урок; повторно — не дублируются", async () => {
+    const topic = (await one("SELECT topic_id FROM content.lessons WHERE id = $1", [ids.lesson])).topic_id;
+    const l = (await http().post("/admin/course/lessons").set(as("author")).send({ topic_id: topic, title: "Слова" })).body.id;
+    expect((await http().post(`/admin/lessons/${l}/exercises/from-words`).set(as("author"))).status).toBe(400);   // нет карточек
+    for (const w of [ids.agyz, ids.agach, ids.aglan]) {
+      await http().post(`/admin/lessons/${l}/blocks`).set(as("author")).send({ block_type: "word_card", props: { lexeme_id: w } });
+    }
+    const r = (await http().post(`/admin/lessons/${l}/exercises/from-words`).set(as("author"))).body;
+    expect(r.created).toBe(7);                     // 3 × (выбрать + ввести) + сопоставить
+    const types = (await db.query("SELECT exercise_type, count(*)::int AS n FROM content.exercises WHERE lesson_id = $1 GROUP BY 1 ORDER BY 1", [l])).rows;
+    expect(types).toEqual([{ exercise_type: "choose_translation", n: 3 }, { exercise_type: "match", n: 1 }, { exercise_type: "type_answer", n: 3 }]);
+    expect((await http().post(`/admin/lessons/${l}/exercises/from-words`).set(as("author"))).body.created).toBe(0);
+  });
+
+  it("«найди ошибку» из «Культуры речи» в библиотеке", async () => {
+    const s = (await one("INSERT INTO src.sources(title, kind, content_type) VALUES ('Культура речи (тест)', 'owner_textbook', 'speech_culture') RETURNING id")).id;
+    const f = (await one(`INSERT INTO src.source_files(source_id, storage_key, sha256, format, original_name, edition_role)
+      VALUES ($1, 'kr.docx', 'kr.docx', 'docx', 'kr.docx', 'primary') RETURNING id`, [s])).id;
+    const b = (await one("INSERT INTO src.import_batches(source_file_id, status) VALUES ($1, 'preview_ready') RETURNING id", [f])).id;
+    const e = (await one(`INSERT INTO src.source_entries(import_batch_id, ordinal, entry_kind, headword_raw, body_raw, headword_spans, body_spans,
+      parse_status, location, section, parsed) VALUES ($1, 1, 'error_example', 'Ярдым косьтердинъиз',
+      '1. «Ярдым косьтердинъиз» демеси янълыш, догърусы: «Ярдым эттинъиз».', '[]', '[]', 'auto_parsed', 'абзац 140', 'тема 1', $2) RETURNING id`,
+      [b, JSON.stringify({ wrong: ["Ярдым косьтердинъиз"], right: ["Ярдым эттинъиз"] })])).id;
+    expect((await http().get(`/admin/library/${e}`).set(as("author"))).body.formats).toContain("find_error");
+    const res = (await http().post(`/admin/library/${e}/insert`).set(as("author")).send({ lesson_id: ids.lesson, as: "find_error" })).body;
+    const x = (await http().get(`/admin/exercises/${res.exercise_id}`).set(as("author"))).body;
+    expect(x).toMatchObject({ exercise_type: "find_error", ready: true, config: { sentence: "Ярдым косьтердинъиз", error_index: 1, correction: "эттинъиз",
+      source: { kind: "library", ref: e } } });
+  });
+
   it("права: проверяющий видит и проверяет ответ, но не пишет", async () => {
     expect((await http().get(`/admin/lessons/${ids.lesson}/exercises`).set(as("reviewer"))).status).toBe(200);
     expect((await create(ids.lesson, { exercise_type: "free_response" }, "reviewer")).status).toBe(403);

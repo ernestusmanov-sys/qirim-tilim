@@ -17,7 +17,7 @@ const ListQuery = z.object({
 });
 const InsertIn = z.object({
   lesson_id: z.string().uuid(),
-  as: z.enum(["example", "table", "dialogue", "reading"]),
+  as: z.enum(["example", "table", "dialogue", "reading", "find_error"]),
   position: z.number().int().min(0).max(1000).optional(),
 });
 

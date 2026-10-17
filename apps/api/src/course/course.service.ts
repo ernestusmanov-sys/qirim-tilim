@@ -170,26 +170,41 @@ export class CourseService {
         `INSERT INTO content.lessons(topic_id, title, goal, "order", status, copied_from, created_by, updated_by)
          VALUES ($1, $2, $3, $4, 'draft', $5, $6, $6) RETURNING *`,
         [src.topic_id, `${src.title} (копия)`.slice(0, 200), src.goal, Number(src.order) + 1, id, actor.id]);
-      // Упражнения копируются вместе с уроком (этап 5): у копии — свои, блоки ссылаются на них.
-      const { rows: srcExercises } = await c.query<{ id: string }>(
-        "SELECT id FROM content.exercises WHERE lesson_id = $1 ORDER BY created_at, id", [id]);
-      const remap: Record<string, string> = {};
+      // Блоки — по одному, чтобы знать, какой блок копии соответствует какому блоку исходника.
+      const { rows: srcBlocks } = await c.query<{ id: string }>(
+        `SELECT id FROM content.lesson_blocks WHERE lesson_id = $1 ORDER BY "order", id`, [id]);
+      const blockMap: Record<string, string> = {};
+      const blocks = [];
+      for (const s of srcBlocks) {
+        const { rows: [b] } = await c.query(
+          `INSERT INTO content.lesson_blocks(lesson_id, block_type, "order", schema_version, props, created_by, updated_by)
+           SELECT $2, block_type, "order", schema_version, props, $3, $3 FROM content.lesson_blocks WHERE id = $1 RETURNING *`,
+          [s.id, copy.id, actor.id]);
+        blockMap[s.id] = b.id;
+        blocks.push(b);
+      }
+      // Упражнения копируются вместе с уроком (этап 5): у копии — свои, блоки копии ссылаются на них, а
+      // «вопрос к тексту» — на блок «чтение» копии, не исходника (ревью безопасности 87007e8: иначе правка
+      // текста в исходнике меняла бы уже проверенную копию и её релиз, не возвращая копию в черновик).
+      const { rows: srcExercises } = await c.query<{ id: string; config: Record<string, unknown> }>(
+        "SELECT id, config FROM content.exercises WHERE lesson_id = $1 ORDER BY created_at, id", [id]);
       const exercises = [];
       for (const s of srcExercises) {
+        const config = s.config.reading_block_id
+          ? { ...s.config, reading_block_id: blockMap[String(s.config.reading_block_id)] ?? null } : s.config;
         const { rows: [e] } = await c.query(
           `INSERT INTO content.exercises(lesson_id, exercise_type, title, config, schema_version, lexeme_ids, word_form_ids,
              review_status, generated_by, created_by, updated_by)
-           SELECT $2, exercise_type, title, config, schema_version, lexeme_ids, word_form_ids, review_status, generated_by, $3, $3
-           FROM content.exercises WHERE id = $1 RETURNING *`, [s.id, copy.id, actor.id]);
-        remap[s.id] = e.id;
+           SELECT $2, exercise_type, title, $4, schema_version, lexeme_ids, word_form_ids, review_status, generated_by, $3, $3
+           FROM content.exercises WHERE id = $1 RETURNING *`, [s.id, copy.id, actor.id, JSON.stringify(config)]);
         exercises.push(e);
+        const { rows: [src] } = await c.query<{ id: string }>("SELECT id FROM content.lesson_blocks WHERE exercise_id = $1 AND lesson_id = $2", [s.id, id]);
+        if (src && blockMap[src.id]) {
+          await c.query("UPDATE content.lesson_blocks SET exercise_id = $2 WHERE id = $1", [blockMap[src.id], e.id]);
+          const b = blocks.find((x) => x.id === blockMap[src.id]);
+          if (b) b.exercise_id = e.id;
+        }
       }
-      const { rows: blocks } = await c.query(
-        `INSERT INTO content.lesson_blocks(lesson_id, block_type, "order", schema_version, props, exercise_id, created_by, updated_by)
-         SELECT $2, block_type, "order", schema_version, props, ($4::jsonb ->> exercise_id::text)::uuid, $3, $3
-         FROM content.lesson_blocks WHERE lesson_id = $1
-         RETURNING *`,
-        [id, copy.id, actor.id, JSON.stringify(remap)]);
       for (const e of exercises) await this.revision(c, "content.exercises", e.id, null, e, actor);
       const rowCount = blocks.length;
       await this.revision(c, "content.lessons", copy.id, null, { ...copy, copied_blocks: rowCount }, actor);

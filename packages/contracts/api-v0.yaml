@@ -1093,6 +1093,20 @@ paths:
         '201': { description: 'Created — { id, block_id }' }
         '400': { description: 'Config does not match the type schema (message in Russian, issues[])' }
 
+  /admin/lessons/{id}/exercises/from-words:
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: >
+        Draft exercises from the lesson's word cards (stage 5, step 5): choose_translation and type_answer per word
+        (distractors — other words of the lesson), one match per lesson. Exercises already made for a word and type are
+        not repeated.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '201': { description: 'Created — { created, ids }' }
+        '400': { description: No word cards in the lesson }
+
   /admin/exercises/{id}:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -1196,7 +1210,7 @@ paths:
               required: [lesson_id, as]
               properties:
                 lesson_id: { type: string, format: uuid }
-                as: { type: string, enum: [example, table, dialogue, reading] }
+                as: { type: string, enum: [example, table, dialogue, reading, find_error] }
                 position: { type: integer, minimum: 0 }
       responses:
         '201': { description: 'Created — { block_id, truncated } (rows over the block limit, to add as a second block)' }

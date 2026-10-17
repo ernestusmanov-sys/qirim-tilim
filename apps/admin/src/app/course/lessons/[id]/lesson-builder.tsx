@@ -151,6 +151,13 @@ function Builder({ session }: { session: Session }) {
                   <button key={b.type} type="button" className="btn btn-sm" disabled={busy} title={b.later} onClick={() => add(b.type)}>{b.label}</button>
                 ))}
                 <Link className="btn btn-sm btn-primary" href={`/library?lesson=${l.id}`}>Из библиотеки…</Link>
+                {l.blocks.some((b) => b.block_type === "word_card") && (
+                  <button type="button" className="btn btn-sm" disabled={busy} title="На каждое слово — «выбрать перевод» и «ввести перевод», на урок — «сопоставить»"
+                    onClick={() => run(async () => {
+                      const r = await api.exercisesFromWords(l.id);
+                      setFlash({ kind: "ok", text: r.created ? `Сделано заготовок: ${r.created}. Это черновики — проверьте и при необходимости поправьте.` : "Новых заготовок нет: по всем словам урока упражнения уже есть." });
+                    })}>Упражнения из слов урока</button>
+                )}
               </div>}
               <span className="hint">Латиницы в блоках нет (решение владельца). Картинки и видео — из «Медиа», аудио — пока без записей. Упражнение проверяется вместе с уроком.</span>
             </div>
