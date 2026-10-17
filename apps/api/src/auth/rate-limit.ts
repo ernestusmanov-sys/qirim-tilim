@@ -16,7 +16,8 @@ const MAX_KEYS = 50_000;
 const SWEEP_MS = 60_000;
 /** Сколько ключей просмотреть, освобождая место, — не весь словарь на каждом запросе. */
 const EVICT_SCAN = 1000;
-const hits = new Map<string, number[]>();
+/** Своя таблица на каждый эндпоинт: флуд регистрации не вытесняет счётчики входа сотрудников. */
+const tables = new Map<string, Map<string, number[]>>();
 let lastSweep = 0;
 
 /**
@@ -45,28 +46,30 @@ export function clientKey(ip: string | undefined): string {
 export function rateLimit(req: Request, bucket: string, maxKeys = MAX_KEYS) {
   const configured = Number(process.env.AUTH_RATE_LIMIT ?? 20);
   const limit = Number.isInteger(configured) && configured > 0 ? configured : 20;
-  const key = `${bucket}:${clientKey(req.ip)}`;
+  let hits = tables.get(bucket);
+  if (!hits) tables.set(bucket, (hits = new Map()));
+  const key = clientKey(req.ip);
   const now = Date.now();
+  const live = (v: number[]) => v.filter((t) => now - t < WINDOW_MS);
   if (now - lastSweep > SWEEP_MS) {
     lastSweep = now;
-    for (const [k, v] of hits) if (!v.some((t) => now - t < WINDOW_MS)) hits.delete(k);
+    for (const table of tables.values()) for (const [k, v] of table) if (!live(v).length) table.delete(k);
   }
-  const recent = (hits.get(key) ?? []).filter((t) => now - t < WINDOW_MS);
+  const recent = live(hits.get(key) ?? []);
   if (recent.length >= limit) {
     throw new HttpException("Слишком много попыток — подождите несколько минут", HttpStatus.TOO_MANY_REQUESTS);
   }
-  // Переполнение: освобождаем место, вытесняя самые старые ключи, но не те, что упёрлись в лимит
-  // (иначе перебор с множества адресов сбрасывал бы собственную блокировку). Проход ограничен; если
-  // места так и нет — новый адрес получает отказ: граница памяти жёсткая.
+  // Переполнение (ревью 542fc43, 6756b79, 9b3178d): сначала вытесняются самые старые ключи ниже лимита
+  // (проход ограничен), затем, если места нет, — самые старые вообще. Отказа новым клиентам нет —
+  // таблица не превращается в общую блокировку входа; обойти лимит вытеснением можно, только имея
+  // больше MAX_KEYS сетей. Против такого — общее хранилище с TTL и CAPTCHA (этап 7).
   if (!hits.has(key) && hits.size >= maxKeys) {
     let steps = 0;
     for (const [k, v] of hits) {
       if (hits.size < maxKeys || ++steps > EVICT_SCAN) break;
-      if (v.length < limit) hits.delete(k);
+      if (live(v).length < limit) hits.delete(k);
     }
-    if (hits.size >= maxKeys) {
-      throw new HttpException("Слишком много попыток — подождите несколько минут", HttpStatus.TOO_MANY_REQUESTS);
-    }
+    while (hits.size >= maxKeys) hits.delete(hits.keys().next().value!);
   }
   recent.push(now);
   hits.delete(key);          // в конец очереди вытеснения
@@ -75,5 +78,5 @@ export function rateLimit(req: Request, bucket: string, maxKeys = MAX_KEYS) {
 
 /** Тестам — сбросить счётчики. */
 export function resetRateLimit() {
-  hits.clear();
+  tables.clear();
 }
