@@ -24,14 +24,18 @@
     "react-native-screens": "~4.30.0"
   },
   "devDependencies": {
+    "@types/jest": "^30.0.0",
     "@types/react": "~19.3.0",
+    "jest": "^30.5.2",
+    "ts-jest": "^29.4.15",
     "typescript": "~6.0.3"
   },
   "scripts": {
     "start": "expo start",
     "android": "expo run:android",
     "typecheck": "tsc --noEmit",
-    "prebuild": "expo prebuild --platform android --clean"
+    "prebuild": "expo prebuild --platform android --clean",
+    "test": "jest"
   },
   "private": true,
   "description": "Qırım Tilim — приложение ученика (Android, без сети до 24 часов; этап 6)"

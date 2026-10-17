@@ -28,7 +28,7 @@ export default function Login() {
     try {
       if (url !== session.apiUrl) await session.setApiUrl(url);
       await session.signIn(mode, { email: email.trim(), password, ...(mode === "register" && name.trim() && { display_name: name.trim() }) });
-      router.replace("/home");
+      router.replace("/");
     } catch (e) {
       setError(e instanceof OfflineError ? "Нет связи с сервером. Для первого входа нужен интернет."
         : e instanceof ApiError || e instanceof Error ? e.message : "Что-то пошло не так");

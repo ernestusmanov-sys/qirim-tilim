@@ -12,7 +12,10 @@
       "@qirim/srs": [
         "../../packages/srs/src"
       ]
-    }
+    },
+    "types": [
+      "jest"
+    ]
   },
   "include": [
     "**/*.ts",
