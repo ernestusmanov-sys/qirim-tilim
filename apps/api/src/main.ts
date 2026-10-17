@@ -7,6 +7,8 @@ async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
   // Пачка синхронизации — до 500 событий (learn/sync.schemas.ts): стандартных 100 КБ мало.
   app.useBodyParser("json", { limit: "2mb" });
+  // За прокси (Render) адрес клиента для ограничения частоты входа — из X-Forwarded-For.
+  if (process.env.TRUST_PROXY) app.set("trust proxy", Number(process.env.TRUST_PROXY) || process.env.TRUST_PROXY);
   // Админка (Next.js) работает на хосте отдельно (07-repo-infra.md) — разрешаем только её адрес.
   // credentials: true — для httpOnly-cookie с refresh-токеном (auth.controller.ts). Безопасно только
   // со списком адресов, не с «*»: браузер отправит cookie лишь туда, куда пустит CORS.

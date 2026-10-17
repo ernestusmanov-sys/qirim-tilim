@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import request from "supertest";
 import { migrate } from "../scripts/migrate";
+import { resetRateLimit } from "../src/auth/rate-limit";
 import { Fixture, PASSWORD, seed, TEST_API_URL, TEST_URL } from "./fixtures";
 
 process.env.DATABASE_URL = TEST_URL;
@@ -125,6 +126,24 @@ describe("вход ученика", () => {
     await db.query("UPDATE learn.users SET role = 'author' WHERE id = $1", [t.user.id]);
     expect((await http().get("/me").set(bearer(t.access_token))).status).toBe(401);
     expect((await http().post("/auth/refresh").send({ refresh_token: t.refresh_token })).status).toBe(401);
+  });
+});
+
+describe("ограничение частоты входа и регистрации", () => {
+  it("после лимита — 429, другой эндпоинт считается отдельно", async () => {
+    const saved = process.env.AUTH_RATE_LIMIT;
+    process.env.AUTH_RATE_LIMIT = "2";
+    resetRateLimit();
+    try {
+      const bad = { email: "nobody@qirim.test", password: "не тот пароль", device_id: "x" };
+      expect((await http().post("/auth/login").send(bad)).status).toBe(401);
+      expect((await http().post("/auth/login").send(bad)).status).toBe(401);
+      expect((await http().post("/auth/login").send(bad)).status).toBe(429);
+      expect((await http().post("/auth/register").send({ ...bad, email: "rl@qirim.test" })).status).toBe(201);
+    } finally {
+      process.env.AUTH_RATE_LIMIT = saved;
+      resetRateLimit();
+    }
   });
 });
 

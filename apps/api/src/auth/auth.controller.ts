@@ -6,6 +6,7 @@ import { z } from "zod";
 import { DbService } from "../db/db.service";
 import { parse } from "../validation";
 import { ARGON2_OPTIONS, LEARNER_ROLE, STAFF_ROLES } from "./roles";
+import { rateLimit } from "./rate-limit";
 import { IssuedTokens, TokensService } from "./tokens.service";
 
 const DeviceId = z.string().trim().min(1).max(100).regex(/^[\w.:-]+$/);
@@ -67,6 +68,7 @@ export class AuthController {
     // Вход ставит cookie — тот же заголовок защиты, что у refresh/logout: иначе чужая страница
     // могла бы «войти» жертву в чужой аккаунт (login CSRF).
     if (req.headers[CSRF_HEADER] !== "1") throw new ForbiddenException("Нет заголовка защиты от подделки запроса");
+    rateLimit(req, "staff-login");
     const { email, password, device_id } = parse(Login, body);
     const [user] = await this.db.query<{ id: string; password_hash: string | null; role: string; display_name: string }>(
       "SELECT id, password_hash, role, display_name FROM learn.users WHERE email = $1",
@@ -86,10 +88,13 @@ export class AuthController {
    * Регистрация ученика (этап 6; раздел 50 ТЗ). Аккаунт — всегда ученик: API вставляет только почту,
    * хеш и имя, роль остаётся по умолчанию (миграция 0023, два барьера). refresh-токен — в теле:
    * приложение хранит его в защищённом хранилище устройства.
+   * «Адрес уже зарегистрирован» говорит, что адрес занят (ревью безопасности): перебор ограничен
+   * частотой (rate-limit.ts); полностью закроет подтверждение почты, когда появится отправка писем.
    */
   @Post("register")
   @HttpCode(201)
-  async register(@Body() body: unknown) {
+  async register(@Body() body: unknown, @Req() req: Request) {
+    rateLimit(req, "register");
     const { email, password, device_id, display_name } = parse(Register, body);
     const passwordHash = await hash(password, ARGON2_OPTIONS);
     const user = await this.db.transaction(async (c) => {
@@ -108,7 +113,8 @@ export class AuthController {
   /** Вход ученика. Сотрудник этим входом не входит (решение 7) — ответ тот же, что на неверный пароль. */
   @Post("login")
   @HttpCode(200)
-  async learnerLogin(@Body() body: unknown) {
+  async learnerLogin(@Body() body: unknown, @Req() req: Request) {
+    rateLimit(req, "login");
     const { email, password, device_id } = parse(LearnerLogin, body);
     const [user] = await this.db.query<{ id: string; password_hash: string | null; role: string; display_name: string }>(
       "SELECT id, password_hash, role, display_name FROM learn.users WHERE email = $1", [email.toLowerCase()]);

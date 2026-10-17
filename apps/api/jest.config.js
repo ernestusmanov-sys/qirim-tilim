@@ -5,5 +5,6 @@ module.exports = {
   testEnvironment: "node",
   roots: ["<rootDir>/test"],
   testTimeout: 30000,
+  setupFiles: ["<rootDir>/test/setup-env.ts"],
   moduleNameMapper: { "^@qirim/(answer-check|srs)$": "<rootDir>/../../packages/$1/src" },
 };
