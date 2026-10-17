@@ -1,4 +1,4 @@
-import { GradeOutcome, XP, xpForAnswer } from "@qirim/srs";
+import { applyEvent, emptyState, GradeOutcome, ratingFor, SrsState, XP, xpForAnswer } from "@qirim/srs";
 
 /**
  * Курс на устройстве: снимок релиза, порядок уроков, какие открыты, состояние ученика с учётом того,
@@ -65,7 +65,7 @@ export function nextLesson(lessons: FlatLesson[], statuses: Map<string, LessonSt
 
 export interface PullState {
   settings: { daily_goal_xp: number; goal: string | null; start_level: string | null; time_zone: string; onboarded: boolean };
-  items: Array<{ sense_id: string; srs_state: { level: number; reviews: number; next_review_at: string | null }; next_review_at: string | null; studying: boolean }>;
+  items: Array<{ sense_id: string; srs_state: SrsState; next_review_at: string | null; studying: boolean }>;
   progress: Array<{ lesson_id: string; status: "completed" | "in_progress"; release_version: number | null }>;
   favorites: string[];
   xp: { total: number; today: number; daily_goal: number; streak: number; goal_met_today: boolean };
@@ -106,7 +106,7 @@ export function deriveState(pulled: PullState | null, pending: PendingEvent[], t
   const items = new Map((pulled?.items ?? []).map((i) => [i.sense_id, { ...i }]));
   /** «В изучении» — как на сервере: последнее действие («учить» / «убрать» / ответ). SRS пересчитает сервер. */
   const study = (senseId: string, on: boolean) => {
-    const it = items.get(senseId) ?? { sense_id: senseId, srs_state: { level: 0, reviews: 0, next_review_at: null }, next_review_at: null, studying: false };
+    const it = items.get(senseId) ?? { sense_id: senseId, srs_state: emptyState(), next_review_at: null, studying: false };
     items.set(senseId, { ...it, studying: on });
   };
   let extraXp = 0;
@@ -128,7 +128,19 @@ export function deriveState(pulled: PullState | null, pending: PendingEvent[], t
     }
     if (e.kind === "answer") {
       gained += xpForAnswer(e.outcome as GradeOutcome);
-      if (e.sense_id) study(String(e.sense_id), true);
+      if (e.sense_id) {
+        const id = String(e.sense_id);
+        study(id, true);
+        // SRS — тем же applyEvent, что на сервере, поверх серверного состояния: отвеченное слово сразу
+        // уходит из очереди повторения, не дожидаясь синхронизации.
+        const rating = ratingFor(e.outcome as GradeOutcome, typeof e.response_ms === "number" ? e.response_ms : null);
+        const it = items.get(id)!;
+        if (rating !== null) {
+          const base = it.srs_state?.algorithm ? it.srs_state : emptyState();
+          const next = applyEvent(base, { occurred_at: e.occurred_at, rating, response_ms: (e.response_ms as number | null) ?? null });
+          items.set(id, { ...it, srs_state: next, next_review_at: next.next_review_at });
+        }
+      }
     }
     if (e.kind === "study") study(String(e.sense_id), e.action === "add");
     extraXp += gained;

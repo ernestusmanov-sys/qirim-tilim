@@ -80,6 +80,14 @@ describe("состояние: сервер + неотправленное", () =
     expect(st.get("s1")).toBe(true);
     expect(st.get("s2")).toBe(false);
   });
+  it("неотправленный ответ двигает SRS слова так же, как сервер", () => {
+    const s = deriveState(pulled, [
+      { kind: "answer", occurred_at: "2026-10-17T09:00:00Z", sense_id: "s9", outcome: "primary", response_ms: 5000 },
+    ], day, now);
+    const it = s.items.find((i) => i.sense_id === "s9")!;
+    expect(it.srs_state.reviews).toBe(1);
+    expect(it.next_review_at).toBe("2026-10-18T09:00:00.000Z");   // «хорошо» → 1 день
+  });
   it("без данных с сервера — значения по умолчанию, первый запуск не пройден", () => {
     const s = deriveState(null, [], day, now);
     expect(s.settings.onboarded).toBe(false);
