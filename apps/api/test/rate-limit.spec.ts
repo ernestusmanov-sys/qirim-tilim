@@ -12,4 +12,15 @@ describe("clientKey", () => {
     expect(clientKey("2001:db8::1")).toBe("2001:db8:0:0::/64");
     expect(clientKey(undefined)).toBe("?");
   });
+  it("одна сеть в разной записи — один ключ: ведущие нули, «::» с обеих сторон, регистр, зона", () => {
+    const k = "2001:db8:0:5::/64";
+    expect(clientKey("2001:0db8:0000:0005:0000:0000:0000:0001")).toBe(k);
+    expect(clientKey("2001:DB8:0:5::1")).toBe(k);
+    expect(clientKey("2001:db8:0:5:1::")).toBe(k);
+    expect(clientKey("2001:db8::5:0:0:0:1")).toBe(k);     // «::» — одна группа нулей
+    expect(clientKey("2001:db8:0:5::1%eth0")).toBe(k);
+    expect(clientKey("1::2:3:4:5:6:7")).toBe("1:0:2:3::/64");
+    expect(clientKey("::ffff:10.0.0.1")).toBe("10.0.0.1");
+    expect(clientKey("2001:db8:0:5::1.2.3.4")).toBe(k);
+  });
 });

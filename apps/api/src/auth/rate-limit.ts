@@ -1,5 +1,6 @@
 import { HttpException, HttpStatus } from "@nestjs/common";
 import type { Request } from "express";
+import { isIPv4, isIPv6 } from "node:net";
 
 /**
  * Ограничение частоты для входа и регистрации: не больше AUTH_RATE_LIMIT попыток (по умолчанию 20)
@@ -16,14 +17,27 @@ const SWEEP_MS = 60_000;
 const hits = new Map<string, number[]>();
 let lastSweep = 0;
 
-/** IPv6 — по сети /64: у одного абонента их миллионы адресов, иначе лимит обходится сменой адреса. */
+/**
+ * Ключ клиента. IPv6 — по сети /64 (у абонента их миллионы адресов — иначе лимит обходится сменой
+ * адреса): адрес разворачивается полностью (8 групп, «::», ведущие нули, зона), чтобы одна сеть в
+ * разной записи давала один ключ. IPv4 внутри IPv6 (::ffff:a.b.c.d) — как IPv4.
+ */
 export function clientKey(ip: string | undefined): string {
   if (!ip) return "?";
-  const v4 = ip.startsWith("::ffff:") ? ip.slice(7) : ip;
-  if (!v4.includes(":")) return v4;
-  const [head] = v4.split("::");
-  const groups = v4.includes("::") ? head.split(":").filter(Boolean) : v4.split(":");
-  return `${[...groups, "0", "0", "0", "0"].slice(0, 4).join(":")}::/64`;
+  const bare = ip.split("%")[0];
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(bare);
+  if (mapped && isIPv4(mapped[1])) return mapped[1];
+  if (isIPv4(bare)) return bare;
+  if (!isIPv6(bare)) return `?${bare.slice(0, 64)}`;
+  // Встроенный IPv4 в хвосте (…:1.2.3.4) — две последние группы.
+  const tail4 = /(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(bare);
+  const text = tail4 ? bare.slice(0, tail4.index) +
+    [((+tail4[1] << 8) | +tail4[2]).toString(16), ((+tail4[3] << 8) | +tail4[4]).toString(16)].join(":") : bare;
+  const [left, right] = text.split("::");
+  const l = left ? left.split(":") : [];
+  const r = right !== undefined ? (right ? right.split(":") : []) : [];
+  const groups = right !== undefined ? [...l, ...Array(8 - l.length - r.length).fill("0"), ...r] : l;
+  return `${groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(":")}::/64`;
 }
 
 export function rateLimit(req: Request, bucket: string) {
@@ -41,7 +55,14 @@ export function rateLimit(req: Request, bucket: string) {
   recent.push(now);
   hits.delete(key);          // в конец очереди вытеснения
   hits.set(key, recent);
-  while (hits.size > MAX_KEYS) hits.delete(hits.keys().next().value!);
+  // Переполнение: вытесняем самые старые ключи, но не те, что упёрлись в лимит, — иначе перебор с
+  // множества адресов сбрасывал бы собственную блокировку.
+  if (hits.size > MAX_KEYS) {
+    for (const [k, v] of hits) {
+      if (hits.size <= MAX_KEYS) break;
+      if (v.length < limit) hits.delete(k);
+    }
+  }
 }
 
 /** Тестам — сбросить счётчики. */
