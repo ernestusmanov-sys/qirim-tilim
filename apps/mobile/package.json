@@ -1,0 +1,38 @@
+{
+  "name": "@qirim/mobile",
+  "version": "0.1.0",
+  "main": "expo-router/entry",
+  "dependencies": {
+    "@qirim/answer-check": "file:../../packages/answer-check",
+    "@qirim/srs": "file:../../packages/srs",
+    "@react-native-community/netinfo": "12.0.1",
+    "expo": "~58.0.14",
+    "expo-application": "~58.1.2",
+    "expo-build-properties": "~58.0.11",
+    "expo-constants": "~58.0.12",
+    "expo-crypto": "~58.0.7",
+    "expo-linking": "~58.0.13",
+    "expo-router": "~58.0.23",
+    "expo-secure-store": "~58.0.2",
+    "expo-sqlite": "~58.0.13",
+    "expo-status-bar": "~58.0.3",
+    "expo-system-ui": "~58.0.6",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-native": "0.88.0",
+    "react-native-safe-area-context": "~5.10.1",
+    "react-native-screens": "~4.30.0"
+  },
+  "devDependencies": {
+    "@types/react": "~19.3.0",
+    "typescript": "~6.0.3"
+  },
+  "scripts": {
+    "start": "expo start",
+    "android": "expo run:android",
+    "typecheck": "tsc --noEmit",
+    "prebuild": "expo prebuild --platform android --clean"
+  },
+  "private": true,
+  "description": "Qırım Tilim — приложение ученика (Android, без сети до 24 часов; этап 6)"
+}

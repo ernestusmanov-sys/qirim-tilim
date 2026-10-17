@@ -1,0 +1,149 @@
+import * as Crypto from "expo-crypto";
+import * as SecureStore from "expo-secure-store";
+
+/**
+ * Клиент API. access-токен живёт в памяти (20 минут), refresh-токен — в защищённом хранилище
+ * (Android Keystore). На 401 токен обновляется один раз — одним запросом на все параллельные
+ * (сервер считает повтор заменённого refresh-токена кражей и отзывает вход).
+ */
+
+/** Адрес API: при сборке — EXPO_PUBLIC_API_URL; эмулятор Android видит компьютер как 10.0.2.2. */
+// `||`, не `??`: пустая переменная сборки приходит пустой строкой.
+export const DEFAULT_API_URL = process.env.EXPO_PUBLIC_API_URL || "http://10.0.2.2:3000";
+
+const REFRESH_KEY = "qt.refresh";
+const DEVICE_KEY = "qt.device";
+
+export class ApiError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+  }
+}
+/** Сети нет или сервер не ответил — для офлайна это обычное состояние, не ошибка. */
+export class OfflineError extends Error {}
+
+let baseUrl = DEFAULT_API_URL;
+let access: string | null = null;
+let refreshing: Promise<boolean> | null = null;
+let onSignedOut: (() => void) | null = null;
+
+export function setBaseUrl(url: string) {
+  baseUrl = url.replace(/\/+$/, "");
+}
+export function getBaseUrl() {
+  return baseUrl;
+}
+/** Что делать, когда вход пропал совсем (refresh-токен отозван или истёк). */
+export function setSignedOutHandler(fn: () => void) {
+  onSignedOut = fn;
+}
+
+/** Постоянный id этого устройства: один вход — одно устройство (learn.devices). */
+export async function deviceId(): Promise<string> {
+  let id = await SecureStore.getItemAsync(DEVICE_KEY);
+  if (!id) {
+    id = `android-${Crypto.randomUUID()}`;
+    await SecureStore.setItemAsync(DEVICE_KEY, id);
+  }
+  return id;
+}
+
+export async function hasSession() {
+  return !!(await SecureStore.getItemAsync(REFRESH_KEY));
+}
+
+interface Tokens { access_token: string; refresh_token: string; user: { id: string; name: string } }
+
+async function store(t: Tokens) {
+  access = t.access_token;
+  await SecureStore.setItemAsync(REFRESH_KEY, t.refresh_token);
+}
+
+async function raw(path: string, init: RequestInit & { timeoutMs?: number } = {}): Promise<Response> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), init.timeoutMs ?? 30_000);
+  try {
+    return await fetch(`${baseUrl}${path}`, { ...init, signal: ctrl.signal });
+  } catch {
+    throw new OfflineError("Нет связи с сервером");
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function message(res: Response): Promise<string> {
+  try {
+    const body = await res.json();
+    return Array.isArray(body.message) ? body.message.join("; ") : String(body.message ?? res.statusText);
+  } catch {
+    return res.statusText || `Ошибка ${res.status}`;
+  }
+}
+
+async function refresh(): Promise<boolean> {
+  refreshing ??= (async () => {
+    try {
+      const token = await SecureStore.getItemAsync(REFRESH_KEY);
+      if (!token) return false;
+      const res = await raw("/auth/refresh", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refresh_token: token }) });
+      if (res.status === 401) {
+        await SecureStore.deleteItemAsync(REFRESH_KEY);
+        access = null;
+        onSignedOut?.();
+        return false;
+      }
+      if (!res.ok) throw new ApiError(res.status, await message(res));
+      await store(await res.json());
+      return true;
+    } finally {
+      refreshing = null;
+    }
+  })();
+  return refreshing;
+}
+
+/** Запрос с входом ученика. Ответ 304 — `null` (у приложения уже эта версия). */
+export async function api<T>(path: string, init: { method?: string; body?: unknown; headers?: Record<string, string> } = {}):
+  Promise<{ data: T | null; headers: Headers }> {
+  const go = () => raw(path, {
+    method: init.method ?? "GET",
+    headers: { ...(init.body !== undefined && { "Content-Type": "application/json" }), ...init.headers,
+      ...(access && { Authorization: `Bearer ${access}` }) },
+    body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+  });
+  if (!access) await refresh();
+  let res = await go();
+  if (res.status === 401 && (await refresh())) res = await go();
+  if (res.status === 304) return { data: null, headers: res.headers };
+  if (!res.ok) throw new ApiError(res.status, await message(res));
+  return { data: res.status === 204 ? null : ((await res.json()) as T), headers: res.headers };
+}
+
+/** Вход или регистрация ученика. */
+export async function signIn(mode: "login" | "register", form: { email: string; password: string; display_name?: string }) {
+  const res = await raw(`/auth/${mode}`, { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...form, device_id: await deviceId() }) });
+  if (!res.ok) throw new ApiError(res.status, await message(res));
+  const t = (await res.json()) as Tokens;
+  await store(t);
+  return t.user;
+}
+
+export async function signOut() {
+  const token = await SecureStore.getItemAsync(REFRESH_KEY);
+  access = null;
+  await SecureStore.deleteItemAsync(REFRESH_KEY);
+  if (token) {
+    // Отзыв на сервере — по возможности; без сети вход и так пропал с устройства.
+    await raw("/auth/logout", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: token }), timeoutMs: 5000 }).catch(() => undefined);
+  }
+}
+
+/** Запрос без входа (версия приложения). */
+export async function publicGet<T>(path: string): Promise<T> {
+  const res = await raw(path, { timeoutMs: 10_000 });
+  if (!res.ok) throw new ApiError(res.status, await message(res));
+  return (await res.json()) as T;
+}

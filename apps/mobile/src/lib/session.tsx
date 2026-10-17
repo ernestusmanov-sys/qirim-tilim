@@ -1,0 +1,77 @@
+import { useSQLiteContext } from "expo-sqlite";
+import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { DEFAULT_API_URL, hasSession, setBaseUrl, setSignedOutHandler, signIn, signOut } from "./api";
+import { clearLearnerData, kvGet, kvSet } from "./db";
+
+type Status = "loading" | "signedOut" | "signedIn";
+interface User { id: string; name: string }
+interface Session {
+  status: Status;
+  user: User | null;
+  apiUrl: string;
+  setApiUrl(url: string): Promise<void>;
+  signIn(mode: "login" | "register", form: { email: string; password: string; display_name?: string }): Promise<void>;
+  signOut(): Promise<void>;
+}
+
+const Ctx = createContext<Session | null>(null);
+
+/** Вход ученика. Без сети вход живёт, пока жив refresh-токен на устройстве (решение 12: ≥ 24 часа). */
+export function SessionProvider({ children }: { children: ReactNode }) {
+  const db = useSQLiteContext();
+  const [status, setStatus] = useState<Status>("loading");
+  const [user, setUser] = useState<User | null>(null);
+  const [apiUrl, setUrl] = useState(DEFAULT_API_URL);
+
+  useEffect(() => {
+    (async () => {
+      const url = (await kvGet<string>(db, "api_url")) ?? DEFAULT_API_URL;
+      setBaseUrl(url);
+      setUrl(url);
+      const u = await kvGet<User>(db, "user");
+      if (u && (await hasSession())) {
+        setUser(u);
+        setStatus("signedIn");
+      } else {
+        setStatus("signedOut");
+      }
+    })();
+  }, [db]);
+
+  const out = useCallback(async () => {
+    await signOut();
+    await clearLearnerData(db);
+    setUser(null);
+    setStatus("signedOut");
+  }, [db]);
+
+  useEffect(() => {
+    // Сервер отозвал вход (выход на другом устройстве, удаление аккаунта) — на экран входа.
+    setSignedOutHandler(() => { void out(); });
+  }, [out]);
+
+  const value = useMemo<Session>(() => ({
+    status, user, apiUrl,
+    async setApiUrl(url) {
+      const clean = url.trim().replace(/\/+$/, "");
+      setBaseUrl(clean);
+      setUrl(clean);
+      await kvSet(db, "api_url", clean);
+    },
+    async signIn(mode, form) {
+      const u = await signIn(mode, form);
+      await kvSet(db, "user", u);
+      setUser(u);
+      setStatus("signedIn");
+    },
+    signOut: out,
+  }), [status, user, apiUrl, db, out]);
+
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+export function useSession(): Session {
+  const s = useContext(Ctx);
+  if (!s) throw new Error("useSession — только внутри SessionProvider");
+  return s;
+}

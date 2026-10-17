@@ -1,0 +1,67 @@
+# Сборка APK приложения ученика (этап 6, шаг 3; решение 15 — прямой APK, без Google Play).
+# Без EAS и без Android SDK на машине разработчика: expo prebuild → Gradle assembleRelease здесь.
+# Подпись — ключом из секретов репозитория (плагин apps/mobile/plugins/with-release-signing.js):
+#   ANDROID_KEYSTORE_BASE64  qirim-tilim-release.p12 в base64 (оригинал — secrets/android/, вне git)
+#   ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS
+# Без секретов APK подписывается отладочным ключом — годится только для проверки.
+# Адрес API — переменная репозитория QT_API_URL (Settings → Variables); пусто — 10.0.2.2:3000 (эмулятор).
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+    paths: ["apps/mobile/**", "packages/answer-check/**", "packages/srs/**", ".github/workflows/android-apk.yml"]
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v5
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npx expo prebuild --platform android --clean --no-install
+      - name: Keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.p12"
+            echo "QT_KEYSTORE_FILE=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Нет секрета ANDROID_KEYSTORE_BASE64 — APK подписан отладочным ключом"
+          fi
+      - name: Build release APK
+        working-directory: apps/mobile/android
+        env:
+          QT_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          QT_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          QT_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          EXPO_PUBLIC_API_URL: ${{ vars.QT_API_URL }}
+          NODE_ENV: production
+        run: ./gradlew --no-daemon assembleRelease
+      - name: Name the APK by version
+        run: |
+          v=$(node -p "require('./app.json').expo.version")
+          mkdir -p dist-apk
+          cp android/app/build/outputs/apk/release/app-release.apk "dist-apk/qirim-tilim-$v.apk"
+          sha256sum dist-apk/*.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qirim-tilim-apk
+          path: apps/mobile/dist-apk/*.apk
+          retention-days: 30
