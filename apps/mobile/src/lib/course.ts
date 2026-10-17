@@ -103,6 +103,12 @@ export function deriveState(pulled: PullState | null, pending: PendingEvent[], t
     if (p.release_version) startedOn.set(p.lesson_id, p.release_version);
   }
   const favorites = new Set(pulled?.favorites ?? []);
+  const items = new Map((pulled?.items ?? []).map((i) => [i.sense_id, { ...i }]));
+  /** «В изучении» — как на сервере: последнее действие («учить» / «убрать» / ответ). SRS пересчитает сервер. */
+  const study = (senseId: string, on: boolean) => {
+    const it = items.get(senseId) ?? { sense_id: senseId, srs_state: { level: 0, reviews: 0, next_review_at: null }, next_review_at: null, studying: false };
+    items.set(senseId, { ...it, studying: on });
+  };
   let extraXp = 0;
   let extraToday = 0;
   const day = today(now.toISOString());
@@ -120,7 +126,11 @@ export function deriveState(pulled: PullState | null, pending: PendingEvent[], t
         progress.set(id, "completed");
       } else if (!was) progress.set(id, "in_progress");
     }
-    if (e.kind === "answer") gained += xpForAnswer(e.outcome as GradeOutcome);
+    if (e.kind === "answer") {
+      gained += xpForAnswer(e.outcome as GradeOutcome);
+      if (e.sense_id) study(String(e.sense_id), true);
+    }
+    if (e.kind === "study") study(String(e.sense_id), e.action === "add");
     extraXp += gained;
     if (today(e.occurred_at) === day) extraToday += gained;
   }
@@ -129,7 +139,7 @@ export function deriveState(pulled: PullState | null, pending: PendingEvent[], t
   // Цель выполнена сегодня впервые на устройстве — бонус и серия +1 (сервер посчитает так же).
   const bonus = !base.goal_met_today && todayXp >= settings.daily_goal_xp ? XP.daily_goal : 0;
   return {
-    settings, progress, startedOn, favorites, achievements: pulled?.achievements ?? [], items: pulled?.items ?? [],
+    settings, progress, startedOn, favorites, achievements: pulled?.achievements ?? [], items: [...items.values()],
     xp: { total: base.total + extraXp + bonus, today: todayXp + bonus, daily_goal: settings.daily_goal_xp,
       streak: base.streak + (bonus ? 1 : 0) },
   };

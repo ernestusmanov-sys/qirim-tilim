@@ -2,6 +2,7 @@ import * as Crypto from "expo-crypto";
 import type { SQLiteDatabase } from "expo-sqlite";
 import { api } from "./api";
 import { kvGet, kvSet } from "./db";
+import { DictWord, SEARCH_FORMAT, searchText } from "./dictionary";
 
 /**
  * Очередь событий и синхронизация (`docs/architecture/04-offline-sync.md`). Каждое действие ученика —
@@ -29,7 +30,7 @@ export async function pendingCount(db: SQLiteDatabase) {
 
 interface PushResult { statuses: Array<{ client_event_id: string | null; status: "accepted" | "duplicate" | "rejected"; reason?: string }> }
 export interface Release { release_id: string; version: number; published_at: string; snapshot: unknown }
-export interface DictionaryPackage { version: string; words: Array<{ id: string; lemma: string; senses: Array<{ translations: Array<{ text: string }> }> }> }
+export interface DictionaryPackage { version: string; words: DictWord[] }
 
 export interface SyncReport { pushed: number; rejected: number; release: number | null; dictionaryWords: number | null; at: string }
 
@@ -71,15 +72,11 @@ export async function syncRelease(db: SQLiteDatabase): Promise<number | null> {
   return latest;
 }
 
-/** Поисковая строка слова: лемма и переводы, нижний регистр, без ударения — «ё» и «е» не сливаются. */
-export function searchText(w: DictionaryPackage["words"][number]) {
-  const parts = [w.lemma, ...w.senses.flatMap((s) => s.translations.map((t) => t.text))];
-  return parts.join(" ").normalize("NFD").replace(/́/g, "").normalize("NFC").toLowerCase();
-}
-
 /** Словарный пакет: версия совпала — сервер ответит 304, ничего не качаем. */
 export async function syncDictionary(db: SQLiteDatabase): Promise<number | null> {
-  const current = await kvGet<string>(db, "dictionary_version");
+  // Поменялся формат поисковой строки — скачать словарь заново, даже если версия та же.
+  const format = await kvGet<number>(db, "search_format");
+  const current = format === SEARCH_FORMAT ? await kvGet<string>(db, "dictionary_version") : null;
   const { data } = await api<DictionaryPackage>("/learn/dictionary", { headers: current ? { "If-None-Match": `"${current}"` } : {} });
   if (!data) return null;
   await db.withExclusiveTransactionAsync(async (tx) => {
@@ -94,6 +91,8 @@ export async function syncDictionary(db: SQLiteDatabase): Promise<number | null>
     }
     await tx.runAsync("INSERT INTO kv(key, value) VALUES ('dictionary_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
       JSON.stringify(data.version));
+    await tx.runAsync("INSERT INTO kv(key, value) VALUES ('search_format', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      JSON.stringify(SEARCH_FORMAT));
   });
   return data.words.length;
 }

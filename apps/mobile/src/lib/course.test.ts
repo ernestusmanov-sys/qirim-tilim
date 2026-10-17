@@ -70,6 +70,16 @@ describe("состояние: сервер + неотправленное", () =
     expect(s.settings.daily_goal_xp).toBe(30);
     expect([...s.favorites]).toEqual(["w2"]);
   });
+  it("«учить», «убрать» и ответ в уроке — слово в изучении по последнему действию", () => {
+    const s = deriveState(pulled, [
+      { kind: "study", occurred_at: "2026-10-17T09:00:00Z", sense_id: "s1", action: "add" },
+      { kind: "answer", occurred_at: "2026-10-17T09:01:00Z", sense_id: "s2", outcome: "primary" },
+      { kind: "study", occurred_at: "2026-10-17T09:02:00Z", sense_id: "s2", action: "remove" },
+    ], day, now);
+    const st = new Map(s.items.map((i) => [i.sense_id, i.studying]));
+    expect(st.get("s1")).toBe(true);
+    expect(st.get("s2")).toBe(false);
+  });
   it("без данных с сервера — значения по умолчанию, первый запуск не пройден", () => {
     const s = deriveState(null, [], day, now);
     expect(s.settings.onboarded).toBe(false);
