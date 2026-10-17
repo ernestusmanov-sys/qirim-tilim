@@ -43,12 +43,13 @@ export function clientKey(ip: string | undefined): string {
   return `${groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(":")}::/64`;
 }
 
-export function rateLimit(req: Request, bucket: string, maxKeys = MAX_KEYS) {
+/** subject — свой ключ вместо адреса (например, id аккаунта: попытки пароля к одному аккаунту). */
+export function rateLimit(req: Request, bucket: string, maxKeys = MAX_KEYS, subject?: string) {
   const configured = Number(process.env.AUTH_RATE_LIMIT ?? 20);
   const limit = Number.isInteger(configured) && configured > 0 ? configured : 20;
   let hits = tables.get(bucket);
   if (!hits) tables.set(bucket, (hits = new Map()));
-  const key = clientKey(req.ip);
+  const key = subject ?? clientKey(req.ip);
   const now = Date.now();
   const live = (v: number[]) => v.filter((t) => now - t < WINDOW_MS);
   if (now - lastSweep > SWEEP_MS) {

@@ -5,7 +5,7 @@ import { useSQLiteContext } from "expo-sqlite";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Linking, RefreshControl, ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { ApiError, OfflineError } from "@/lib/api";
+import { ApiError, isTrustedUpdateUrl, OfflineError } from "@/lib/api";
 import { kvGet } from "@/lib/db";
 import { useSession } from "@/lib/session";
 import { pendingCount, syncAll, SyncReport } from "@/lib/sync";
@@ -88,7 +88,7 @@ export default function Home() {
         {update?.available && (
           <Card>
             <Body>Вышла новая версия {update.latest}.</Body>
-            <Button title="Скачать обновление" onPress={() => update.url && Linking.openURL(update.url)} />
+            <Button title="Скачать обновление" onPress={() => isTrustedUpdateUrl(update.url) && Linking.openURL(update.url)} />
           </Card>
         )}
 
@@ -107,6 +107,7 @@ export default function Home() {
           <Button title="Синхронизировать" onPress={sync} busy={busy} />
         </Card>
 
+        {local.pending > 0 && <Notice kind="error">Перед выходом приложение попробует отправить {local.pending} неотправленных записей. Без сети они пропадут.</Notice>}
         <Button kind="danger" title="Выйти" onPress={() => void session.signOut()} />
         <Notice>Версия приложения {APP_VERSION}</Notice>
       </ScrollView>

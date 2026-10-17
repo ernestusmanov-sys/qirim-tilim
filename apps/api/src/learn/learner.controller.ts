@@ -3,6 +3,7 @@ import { verify } from "@node-rs/argon2";
 import type { Request, Response } from "express";
 import { z } from "zod";
 import { LearnerGuard, LearnerRequest } from "../auth/learner.guard";
+import { rateLimit } from "../auth/rate-limit";
 import { DbService } from "../db/db.service";
 import { parse } from "../validation";
 import { LearnContentService } from "./content.service";
@@ -36,6 +37,8 @@ export class MeController {
   @Delete()
   @HttpCode(204)
   async remove(@Body() body: unknown, @Req() req: LearnerRequest) {
+    // Подбор пароля по украденному access-токену — лимит на аккаунт (ревью безопасности e9bbe3d).
+    rateLimit(req, "delete-me", undefined, req.learner.id);
     const { password } = parse(DeleteMe, body ?? {});
     const [u] = await this.db.query<{ password_hash: string | null }>("SELECT password_hash FROM learn.users WHERE id = $1", [req.learner.id]);
     if (!u?.password_hash || !(await verify(u.password_hash, password).catch(() => false))) {

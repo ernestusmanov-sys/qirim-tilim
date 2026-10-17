@@ -1,5 +1,5 @@
 import * as Application from "expo-application";
-import { publicGet } from "./api";
+import { isTrustedUpdateUrl, publicGet } from "./api";
 
 /** Версия этой сборки (app.json → version). */
 export const APP_VERSION = Application.nativeApplicationVersion ?? "0.0.0";
@@ -23,9 +23,10 @@ export interface UpdateInfo { available: boolean; required: boolean; latest: str
  */
 export async function checkUpdate(): Promise<UpdateInfo> {
   const v = await publicGet<{ latest: string | null; min_supported: string | null; apk_url: string | null }>("/app/version");
+  const url = isTrustedUpdateUrl(v.apk_url) ? v.apk_url : null;
   return {
-    available: !!v.latest && !!v.apk_url && compareVersions(APP_VERSION, v.latest) < 0,
+    available: !!v.latest && !!url && compareVersions(APP_VERSION, v.latest) < 0,
     required: !!v.min_supported && compareVersions(APP_VERSION, v.min_supported) < 0,
-    latest: v.latest, url: v.apk_url,
+    latest: v.latest, url,
   };
 }

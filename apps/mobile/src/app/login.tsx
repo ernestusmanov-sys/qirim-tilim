@@ -2,7 +2,7 @@ import { router } from "expo-router";
 import { useState } from "react";
 import { KeyboardAvoidingView, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { ApiError, OfflineError } from "@/lib/api";
+import { ALLOW_HTTP, ApiError, OfflineError } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { Body, Button, Card, Field, Notice, Title } from "@/ui/kit";
 import { useTheme } from "@/ui/theme";
@@ -31,7 +31,7 @@ export default function Login() {
       router.replace("/home");
     } catch (e) {
       setError(e instanceof OfflineError ? "Нет связи с сервером. Для первого входа нужен интернет."
-        : e instanceof ApiError ? e.message : "Что-то пошло не так");
+        : e instanceof ApiError || e instanceof Error ? e.message : "Что-то пошло не так");
     } finally {
       setBusy(false);
     }
@@ -60,7 +60,7 @@ export default function Login() {
           {advanced && (
             <Card>
               <Field label="Адрес API" value={url} onChangeText={setUrl} autoCapitalize="none" keyboardType="url" />
-              <Notice>Для проверки: эмулятор видит компьютер как http://10.0.2.2:3000.</Notice>
+              <Notice>{ALLOW_HTTP ? "Тестовая сборка: эмулятор видит компьютер как http://10.0.2.2:3000." : "Только https://"}</Notice>
             </Card>
           )}
         </ScrollView>

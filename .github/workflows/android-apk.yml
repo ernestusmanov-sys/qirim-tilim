@@ -4,7 +4,8 @@
 #   ANDROID_KEYSTORE_BASE64  qirim-tilim-release.p12 в base64 (оригинал — secrets/android/, вне git)
 #   ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS
 # Без секретов APK подписывается отладочным ключом — годится только для проверки.
-# Адрес API — переменная репозитория QT_API_URL (Settings → Variables); пусто — 10.0.2.2:3000 (эмулятор).
+# Адрес API — переменная репозитория QT_API_URL (Settings → Variables), только https. QT_ALLOW_HTTP=1 —
+# тестовая сборка: разрешён http (по умолчанию 10.0.2.2:3000 — эмулятор → компьютер); в имени APK — «-test».
 name: Android APK
 
 on:
@@ -17,6 +18,10 @@ jobs:
   apk:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      # Читаются и при prebuild (манифест), и при сборке JS — поэтому на всё задание.
+      EXPO_PUBLIC_API_URL: ${{ vars.QT_API_URL }}
+      QT_ALLOW_HTTP: ${{ vars.QT_ALLOW_HTTP }}
     defaults:
       run:
         working-directory: apps/mobile
@@ -51,14 +56,14 @@ jobs:
           QT_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           QT_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           QT_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          EXPO_PUBLIC_API_URL: ${{ vars.QT_API_URL }}
           NODE_ENV: production
         run: ./gradlew --no-daemon assembleRelease
       - name: Name the APK by version
         run: |
           v=$(node -p "require('./app.json').expo.version")
+          suffix=$([ "$QT_ALLOW_HTTP" = "1" ] && echo "-test" || true)
           mkdir -p dist-apk
-          cp android/app/build/outputs/apk/release/app-release.apk "dist-apk/qirim-tilim-$v.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "dist-apk/qirim-tilim-$v$suffix.apk"
           sha256sum dist-apk/*.apk
       - uses: actions/upload-artifact@v4
         with:

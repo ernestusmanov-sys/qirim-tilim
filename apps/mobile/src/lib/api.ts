@@ -1,3 +1,4 @@
+import Constants from "expo-constants";
 import * as Crypto from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
 
@@ -8,8 +9,36 @@ import * as SecureStore from "expo-secure-store";
  */
 
 /** Адрес API: при сборке — EXPO_PUBLIC_API_URL; эмулятор Android видит компьютер как 10.0.2.2. */
+/** HTTP без шифрования — только в тестовой сборке (QT_ALLOW_HTTP=1, app.config.js). */
+export const ALLOW_HTTP = Constants.expoConfig?.extra?.allowHttp === true;
 // `||`, не `??`: пустая переменная сборки приходит пустой строкой.
-export const DEFAULT_API_URL = process.env.EXPO_PUBLIC_API_URL || "http://10.0.2.2:3000";
+export const DEFAULT_API_URL = process.env.EXPO_PUBLIC_API_URL || (ALLOW_HTTP ? "http://10.0.2.2:3000" : "");
+
+/** Адрес API годится: https, а http — только в тестовой сборке. Пустая строка — адрес не задан. */
+export function apiUrlProblem(url: string): string | null {
+  if (!url) return "Адрес сервера не задан";
+  let u: URL;
+  try { u = new URL(url); } catch { return "Это не адрес сервера"; }
+  if (u.protocol === "https:") return null;
+  if (u.protocol === "http:" && ALLOW_HTTP) return null;
+  return "Нужен адрес https://";
+}
+
+/**
+ * Ссылка на обновление — только https и только с того же сервера, что и API (ревью безопасности
+ * e9bbe3d): подменённый ответ /app/version не уведёт ученика за чужим APK. В тестовой сборке с http —
+ * тот же хост.
+ */
+export function isTrustedUpdateUrl(url: string | null): url is string {
+  if (!url) return false;
+  try {
+    const u = new URL(url);
+    const api = new URL(baseUrl);
+    return u.host === api.host && (u.protocol === "https:" || (ALLOW_HTTP && u.protocol === "http:"));
+  } catch {
+    return false;
+  }
+}
 
 const REFRESH_KEY = "qt.refresh";
 const DEVICE_KEY = "qt.device";
@@ -28,7 +57,10 @@ let refreshing: Promise<boolean> | null = null;
 let onSignedOut: (() => void) | null = null;
 
 export function setBaseUrl(url: string) {
-  baseUrl = url.replace(/\/+$/, "");
+  const clean = url.trim().replace(/\/+$/, "");
+  const problem = apiUrlProblem(clean);
+  if (problem) throw new Error(problem);
+  baseUrl = clean;
 }
 export function getBaseUrl() {
   return baseUrl;
@@ -60,6 +92,7 @@ async function store(t: Tokens) {
 }
 
 async function raw(path: string, init: RequestInit & { timeoutMs?: number } = {}): Promise<Response> {
+  if (apiUrlProblem(baseUrl)) throw new OfflineError("Адрес сервера не задан");
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), init.timeoutMs ?? 30_000);
   try {
