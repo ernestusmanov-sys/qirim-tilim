@@ -14,7 +14,11 @@
     "migrate:status": "tsx scripts/migrate.ts --status",
     "dev:keys": "tsx scripts/dev-keys.ts",
     "user:create": "tsx scripts/create-user.ts",
-    "postinstall": "tsc -p ../../packages/answer-check && tsc -p ../../packages/srs"
+    "postinstall": "npm run packages",
+    "packages": "tsc -p ../../packages/answer-check && tsc -p ../../packages/srs",
+    "prebuild": "npm run packages",
+    "pretypecheck": "npm run packages",
+    "prestart:dev": "npm run packages"
   },
   "dependencies": {
     "@nestjs/common": "^11.1.6",

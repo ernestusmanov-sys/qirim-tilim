@@ -3,7 +3,7 @@ info:
   title: Qırım Tilim API — draft v0
   version: "0.1.0"
   description: >
-    Draft contract, not for implementation yet. Covers the MVP surface only
+    Draft contract. Covers the MVP surface only
     (learner client + minimum admin actions). Mobile/web/admin all use this
     same API — no client talks to the database directly.
 servers:
@@ -17,6 +17,10 @@ tags:
   - name: sync
   - name: admin-import
   - name: admin-review
+  - name: admin-dictionary
+  - name: admin-conflicts
+  - name: admin-sources
+  - name: admin-journal
   - name: admin-content
   - name: analytics
 
@@ -119,150 +123,157 @@ paths:
                   user: { type: object, properties: { id: { type: string }, name: { type: string }, role: { type: string } } }
         '401': { description: Invalid credentials (same response for unknown email and wrong password) }
 
-  # -------------------------------------------------------------- course
-  /courses:
+  # ------------------------------------------------------ learner (stage 6)
+  # The learner app works offline (decision 12): it downloads the latest release snapshot and the
+  # dictionary package, checks answers on the device (packages/answer-check) and sends events via
+  # /sync/push. Derived state (SRS, progress, XP) comes back from /sync/pull. 04-offline-sync.md.
+  /me:
     get:
-      tags: [course]
-      security: []                 # публичный эндпоинт
-      summary: List available courses (learner-facing)
-      responses:
-        '200': { description: OK }
-
-  /courses/{courseId}/tree:
-    get:
-      tags: [course]
-      security: []                 # публичный эндпоинт
-      summary: Levels → sections → topics → lessons for a course, from the latest release
-      parameters:
-        - { name: courseId, in: path, required: true, schema: { type: string, format: uuid } }
-      responses:
-        '200': { description: OK }
-
-  /lessons/{lessonId}:
-    get:
-      tags: [course]
-      summary: Full lesson content (resolved blocks) from the latest release
-      security: [{ bearerAuth: [] }]
-      parameters:
-        - { name: lessonId, in: path, required: true, schema: { type: string, format: uuid } }
-      responses:
-        '200': { description: OK }
-
-  /lessons/{lessonId}/complete:
-    post:
-      tags: [learning]
-      summary: Mark a lesson as completed
-      security: [{ bearerAuth: [] }]
-      parameters:
-        - { name: lessonId, in: path, required: true, schema: { type: string, format: uuid } }
-      responses:
-        '200': { description: Progress + XP updated }
-
-  # ------------------------------------------------------------- lexicon
-  /dictionary/search:
-    get:
-      tags: [lexicon]
-      security: []                 # публичный эндпоинт
-      summary: Search the dictionary in Cyrillic or Latin script
-      parameters:
-        - { name: q, in: query, required: true, schema: { type: string } }
-        - { name: script, in: query, schema: { type: string, enum: [cyr, lat, auto] } }
-      responses:
-        '200': { description: 'Matching lexemes, ranked' }
-
-  /dictionary/lexemes/{lexemeId}:
-    get:
-      tags: [lexicon]
-      security: []                 # публичный эндпоинт
-      summary: Full lexeme card
-      parameters:
-        - { name: lexemeId, in: path, required: true, schema: { type: string, format: uuid } }
-      responses:
-        '200': { description: 'Full lexeme card — senses, forms, examples, audio' }
-
-  /dictionary/lexemes/{lexemeId}/favorite:
-    post:
-      tags: [lexicon]
-      summary: Add a lexeme to favorites
-      security: [{ bearerAuth: [] }]
-      parameters:
-        - { name: lexemeId, in: path, required: true, schema: { type: string, format: uuid } }
-      responses:
-        '204': { description: Added to favorites }
-    delete:
-      tags: [lexicon]
-      summary: Remove a lexeme from favorites
-      security: [{ bearerAuth: [] }]
-      parameters:
-        - { name: lexemeId, in: path, required: true, schema: { type: string, format: uuid } }
-      responses:
-        '204': { description: Removed from favorites }
-
-  # ------------------------------------------------------------ learning
-  /exercises/{exerciseId}/submit:
-    post:
       tags: [learning]
       security: [{ bearerAuth: [] }]
-      summary: Submit an answer; server checks it against answer_rules and logs a review_event
-      parameters:
-        - { name: exerciseId, in: path, required: true, schema: { type: string, format: uuid } }
+      summary: Learner profile (learner token only)
+      responses:
+        '200': { description: 'id, email, display_name, created_at' }
+        '401': { description: Not a learner login }
+    patch:
+      tags: [learning]
+      security: [{ bearerAuth: [] }]
+      summary: Change the learner display name
       requestBody:
         required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/ExerciseSubmission' }
+        content: { application/json: { schema: { type: object, required: [display_name], properties: { display_name: { type: string, maxLength: 100 } } } } }
       responses:
-        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/ExerciseResult' } } } }
-
-  /learning/queue:
-    get:
+        '200': { description: Updated profile }
+    delete:
       tags: [learning]
       security: [{ bearerAuth: [] }]
-      summary: Personalized training queue — due SRS items + weak topics
+      summary: Delete the learner account and all learner data (password required)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [password], properties: { password: { type: string } } } } }
       responses:
-        '200': { description: OK }
+        '204': { description: Deleted }
+        '401': { description: Wrong password }
 
-  /learning/progress:
+  /learn/course:
+    get:
+      tags: [course]
+      security: [{ bearerAuth: [] }]
+      summary: Latest published release of the course (the app decides whether to download it)
+      responses:
+        '200': { description: '{ latest: { release_id, version, published_at, course } | null }' }
+
+  /learn/releases/{version}:
+    get:
+      tags: [course]
+      security: [{ bearerAuth: [] }]
+      summary: Full release snapshot — lessons, blocks, exercises with answer keys and trained senses
+      parameters:
+        - { name: version, in: path, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: '{ release_id, version, published_at, snapshot }' }
+        '404': { description: No such release }
+
+  /learn/dictionary:
+    get:
+      tags: [lexicon]
+      security: [{ bearerAuth: [] }]
+      summary: Dictionary package for offline search — approved words, senses, translations, variants, sources
+      parameters:
+        - { name: If-None-Match, in: header, schema: { type: string }, description: ETag of the package the app already has }
+      responses:
+        '200': { description: '{ version, generated_at, words[] }; ETag = version' }
+        '304': { description: The app already has this version }
+
+  /app/version:
     get:
       tags: [learning]
-      summary: Learner progress summary
-      security: [{ bearerAuth: [] }]
+      security: []
+      summary: Latest app version, minimum supported version and APK link (direct APK, decision 15)
       responses:
-        '200': { description: 'XP, streak, completed lessons, weak words/topics' }
+        '200': { description: '{ latest, min_supported, apk_url } — null when not configured' }
 
   # ---------------------------------------------------------------- sync
-  /sync/pull:
-    get:
-      tags: [sync]
-      summary: Download content and progress changes since a cursor
-      security: [{ bearerAuth: [] }]
-      parameters:
-        - { name: since, in: query, schema: { type: string, format: date-time } }
-        - { name: device_id, in: query, required: true, schema: { type: string } }
-      responses:
-        '200': { description: Content + progress deltas since cursor }
-
   /sync/push:
     post:
       tags: [sync]
       security: [{ bearerAuth: [] }]
-      summary: Upload queued offline events (review_events, xp_events, progress) — idempotent by client event id
+      summary: Upload queued offline events; each event is processed on its own, idempotent by client_event_id
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: '#/components/schemas/SyncPushBatch' }
       responses:
-        '200': { description: 'Accepted, with any server-side conflicts resolved per field' }
+        '200':
+          description: 'Status per event: accepted | duplicate | rejected(reason)'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  server_time: { type: string, format: date-time }
+                  statuses:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        client_event_id: { type: string, nullable: true }
+                        status: { type: string, enum: [accepted, duplicate, rejected] }
+                        reason: { type: string }
+
+  /sync/pull:
+    get:
+      tags: [sync]
+      security: [{ bearerAuth: [] }]
+      summary: Whole derived state of the learner — settings, SRS items, progress, favorites, XP, achievements
+      responses:
+        '200': { description: Derived state; the app replaces its local copy with it }
 
   # --------------------------------------------------------- admin: import
   /admin/sources:
+    get:
+      tags: [admin-sources]
+      security: [{ bearerAuth: [] }]
+      summary: >
+        Sources with their legal history (ТЗ §44) — author, year, publisher, role (primary/secondary/external),
+        rights status and note, files with edition date and role, entry and attestation counts (14-stage3-plan.md, step 2).
+      responses:
+        '200': { description: OK }
     post:
       tags: [admin-import]
       security: [{ bearerAuth: [] }]
-      summary: Register a source (dictionary/book) and upload its file
+      summary: Register a source (dictionary/book) and upload its file (not implemented yet)
       responses:
         '201': { description: Created }
+
+  /admin/sources/{sourceId}/legal:
+    put:
+      tags: [admin-sources]
+      security: [{ bearerAuth: [] }]
+      summary: Owner fills in what is known about a source; every change goes to ops.revisions (DB trigger enforces owner, 0013)
+      parameters:
+        - { name: sourceId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rights_status]
+              properties:
+                author: { type: string, maxLength: 300, nullable: true }
+                year: { type: integer, minimum: 1000, maximum: 2100, nullable: true }
+                publisher: { type: string, maxLength: 300, nullable: true }
+                rights_status: { type: string, enum: [granted, public_domain, not_needed, unknown] }
+                license_note: { type: string, maxLength: 2000, nullable: true }
+                redistribution_allowed: { type: boolean, default: false, description: 'NOT NULL in the DB — absent means not allowed' }
+                notes: { type: string, maxLength: 2000, nullable: true }
+      responses:
+        '200': { description: 'OK — { changed: number of fields changed }' }
+        '400': { description: Invalid payload }
+        '403': { description: Only the owner }
+        '404': { description: Not found }
 
   /admin/import-batches:
     post:
@@ -414,6 +425,200 @@ paths:
                         lexeme_ids: { type: array, items: { type: string, format: uuid } }
                         error: { type: string }
 
+  # «Словарь» — проверка и утверждение слов (14-stage3-plan.md, шаг 1; решения владельца 2026-10-15):
+  # imported → verified (проверяющий, не автор решения в очереди) → approved (только владелец).
+  /admin/dictionary/summary:
+    get:
+      tags: [admin-dictionary]
+      security: [{ bearerAuth: [] }]
+      summary: Number of Crimean Tatar lexemes per review status
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  imported: { type: integer }
+                  needs_review: { type: integer }
+                  verified: { type: integer }
+                  approved: { type: integer }
+                  draft: { type: integer }
+
+  /admin/dictionary/lexemes:
+    get:
+      tags: [admin-dictionary]
+      security: [{ bearerAuth: [] }]
+      summary: Dictionary list (owner, editor, reviewer, author, analyst may read)
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [imported, needs_review, verified, approved, all], default: imported } }
+        - { name: kind, in: query, schema: { type: string, enum: [word, compound, idiom, proverb, saying, speech_formula, term] } }
+        - { name: source, in: query, schema: { type: string, enum: [KR, RK, TS, FS, UR, SC, ET] } }
+        - { name: letter, in: query, schema: { type: string }, description: "first letter; к excludes къ, г excludes гъ, н excludes нъ, д excludes дж" }
+        - { name: q, in: query, schema: { type: string }, description: spelling prefix or Russian translation }
+        - { name: decided_by, in: query, schema: { type: string, format: uuid }, description: who created or merged the lexeme in the queue }
+        - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 200 } }
+        - { name: offset, in: query, schema: { type: integer, default: 0 } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total: { type: integer }
+                  items: { type: array, items: { $ref: '#/components/schemas/DictLexemeRow' } }
+
+  /admin/dictionary/lexemes/{lexemeId}:
+    get:
+      tags: [admin-dictionary]
+      security: [{ bearerAuth: [] }]
+      summary: >
+        Lexeme card — variants, senses with translations, attestations, review actions, ops.revisions history,
+        and `can` (which review actions the current staff member may take).
+      parameters:
+        - { name: lexemeId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: OK }
+        '404': { description: Not found }
+    put:
+      tags: [admin-dictionary]
+      security: [{ bearerAuth: [] }]
+      summary: >
+        Edit a lexeme (editor, owner) — the desired state of senses and variants. Rows with id are kept (their
+        attestations stay), without id are new; a translation id from another sense moves it; merged_from lists
+        senses folded into this one (their attestations move here). A sense with attestations cannot simply be
+        dropped. Any change sends the lexeme and everything in it back to imported (awaiting a reviewer), and
+        whoever edited may not verify it.
+      parameters:
+        - { name: lexemeId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [senses]
+              properties:
+                senses:
+                  type: array
+                  minItems: 1
+                  maxItems: 60
+                  items:
+                    type: object
+                    required: [translations]
+                    properties:
+                      id: { type: string, format: uuid }
+                      merged_from: { type: array, items: { type: string, format: uuid } }
+                      labels: { type: array, maxItems: 20, items: { type: string, maxLength: 60 } }
+                      government_ru: { type: string, maxLength: 120, nullable: true }
+                      translations:
+                        type: array
+                        minItems: 1
+                        maxItems: 50
+                        items:
+                          type: object
+                          required: [text]
+                          properties:
+                            id: { type: string, format: uuid }
+                            text: { type: string, maxLength: 500 }
+                            kind: { type: string, enum: [primary, accepted, extra], default: accepted }
+                variants:
+                  type: array
+                  maxItems: 50
+                  items:
+                    type: object
+                    required: [text]
+                    properties:
+                      id: { type: string, format: uuid }
+                      text: { type: string, maxLength: 500 }
+                      kind: { type: string, enum: [alternative, dialect, colloquial, vernacular, archaic, spelling] }
+                note: { type: string, maxLength: 2000, nullable: true }
+      responses:
+        '200':
+          description: 'changed = number of rows changed (0 — nothing written, status kept)'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  changed: { type: integer }
+                  status: { $ref: '#/components/schemas/LexemeStatus' }
+        '400': { description: 'Invalid payload; an id from another lexeme; a duplicate; dropping an attested sense' }
+        '403': { description: 'Only the editor or the owner edits' }
+        '404': { description: Not found }
+
+  /admin/dictionary/lexemes/{lexemeId}/review:
+    post:
+      tags: [admin-dictionary]
+      security: [{ bearerAuth: [] }]
+      summary: >
+        verify (reviewer or owner; not the person who decided or edited the lexeme), return (reviewer or owner;
+        note required; optional sense_ids returns only those senses) or approve (owner only; verified, no open
+        conflicts, and not the person who verified it).
+      parameters:
+        - { name: lexemeId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string, enum: [verify, return, approve] }
+                note: { type: string, maxLength: 2000, nullable: true }
+                sense_ids: { type: array, maxItems: 60, items: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  review_action_id: { type: string, format: uuid }
+                  status: { $ref: '#/components/schemas/LexemeStatus' }
+        '400': { description: 'Invalid payload; return without a note; a sense from another lexeme' }
+        '403': { description: 'Role may not take this action, or four-eyes rule (own queue decision)' }
+        '409': { description: 'Wrong status for the action, returned senses still open, or open conflicts' }
+
+  /admin/dictionary/batch-approve:
+    post:
+      tags: [admin-dictionary]
+      security: [{ bearerAuth: [] }]
+      summary: Owner approves verified lexemes without open conflicts; each one in its own transaction
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lexeme_ids]
+              properties:
+                lexeme_ids: { type: array, minItems: 1, maxItems: 200, items: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Per-lexeme result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  approved: { type: integer }
+                  failed: { type: integer }
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        lexeme_id: { type: string, format: uuid }
+                        ok: { type: boolean }
+                        error: { type: string }
+        '403': { description: 'Only the owner approves' }
+
   /admin/lexemes:
     get:
       tags: [admin-review]
@@ -424,21 +629,55 @@ paths:
       responses:
         '200': { description: OK }
 
+  # Расхождения (14-stage3-plan.md, шаг 3): находит API по четырём правилам без AI после решения очереди,
+  # правки слова и решения по расхождению; решает человек (ТЗ, раздел 6). Открытое — не даёт утвердить слово.
+  /admin/conflicts/summary:
+    get:
+      tags: [admin-conflicts]
+      security: [{ bearerAuth: [] }]
+      summary: Open conflicts per rule (manual = created without a rule), and how many await an expert (needs_check)
+      responses:
+        '200': { description: 'OK — { unattached|duplicate|changed|label|manual: { open, needs_check } }' }
+
   /admin/conflicts:
     get:
-      tags: [admin-review]
-      summary: List source conflicts
+      tags: [admin-conflicts]
       security: [{ bearerAuth: [] }]
+      summary: List conflicts (owner, editor, reviewer, author, analyst may read)
       parameters:
-        - { name: status, in: query, schema: { type: string, enum: [open, resolved] } }
+        - { name: status, in: query, schema: { type: string, enum: [open, resolved, all], default: open } }
+        - { name: rule, in: query, schema: { $ref: '#/components/schemas/ConflictRule' } }
+        - { name: lexeme_id, in: query, schema: { type: string, format: uuid } }
+        - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 200 } }
+        - { name: offset, in: query, schema: { type: integer, default: 0 } }
+      responses:
+        '200': { description: 'OK — { total, items: [{ id, lexeme_id, lemma, lexeme_status, rule, status, resolution, description, created_at, resolved_at, resolved_by }] }' }
+
+  /admin/conflicts/{conflictId}:
+    get:
+      tags: [admin-conflicts]
+      security: [{ bearerAuth: [] }]
+      summary: >
+        Conflict card — detail, the lexeme's senses and translations now, the source entry (if any),
+        history (ops.revisions), the resolutions allowed for its rule, and can_resolve.
+      parameters:
+        - { name: conflictId, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
         '200': { description: OK }
+        '404': { description: Not found }
 
   /admin/conflicts/{conflictId}/resolve:
     post:
-      tags: [admin-review]
-      summary: Resolve a source conflict (human decision)
+      tags: [admin-conflicts]
       security: [{ bearerAuth: [] }]
+      summary: >
+        Human decision (owner, editor, reviewer). Allowed per rule — unattached: primary, extra, accepted, archaic,
+        dialect (add the source translation to sense_id, with its attestation), rejected, needs_check; changed:
+        primary, extra, accepted, archaic, dialect (kind / usage label of that translation), needs_check; duplicate:
+        keep_a (keep only in sense_id), keep_both, needs_check; label: add_label, keep_label, needs_check.
+        needs_check keeps the conflict open and requires a note. A resolution that changes data is an edit:
+        logged as `edit` (whoever resolved may not verify the lexeme) and a verified/approved lexeme goes back
+        to imported, whoever resolved it.
       parameters:
         - { name: conflictId, in: path, required: true, schema: { type: string, format: uuid } }
       requestBody:
@@ -449,41 +688,70 @@ paths:
               type: object
               required: [resolution]
               properties:
-                resolution: { type: string, enum: [primary, accepted, dialect, deprecated, needs_review] }
-                note: { type: string }
+                resolution:
+                  type: string
+                  enum: [primary, extra, accepted, archaic, dialect, needs_check, rejected, keep_a, keep_both, add_label, keep_label]
+                sense_id: { type: string, format: uuid }
+                note: { type: string, maxLength: 2000, nullable: true }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, enum: [open, resolved] }
+                  resolution: { type: string }
+                  lexeme_status: { $ref: '#/components/schemas/LexemeStatus' }
+                  changed: { type: boolean }
+        '400': { description: 'Resolution not allowed for the rule; missing sense_id; needs_check without a note' }
+        '403': { description: 'Role may not resolve' }
+        '409': { description: 'Already resolved; manual conflict; the translation or sense is gone; would leave a sense without translations' }
+
+  /admin/journal:
+    get:
+      tags: [admin-journal]
+      security: [{ bearerAuth: [] }]
+      summary: >
+        Decision journal (14-stage3-plan.md, step 4) — every human decision in one feed, newest first: queue
+        (created, merged, postponed, rejected), review (verified, returned, approved, edited), conflict resolutions,
+        source legal edits. Read only; there is no undo (owner decision 5).
+      parameters:
+        - { name: actor, in: query, schema: { type: string, format: uuid } }
+        - { name: action, in: query, schema: { type: string, enum: [created, merged, postponed, rejected, verified, returned, approved, edited, conflict, source] } }
+        - { name: lexeme, in: query, schema: { type: string, format: uuid } }
+        - { name: period, in: query, schema: { type: string, enum: [today, week, month, all], default: week } }
+        - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 200 } }
+        - { name: offset, in: query, schema: { type: integer, default: 0 } }
+      responses:
+        '200': { description: 'OK — { total, items: [{ at, kind, action, lexeme_id, target, lemma, subject, note, extra, actor, actor_role }] }' }
+        '400': { description: Invalid filter }
+
+  /admin/journal/actors:
+    get:
+      tags: [admin-journal]
+      security: [{ bearerAuth: [] }]
+      summary: Staff members who have decisions in the journal — for the "who" filter
       responses:
         '200': { description: OK }
 
-  /admin/sources/{sourceId}/entries/{entryId}:
+  /admin/source-entries/{entryId}:
     get:
-      tags: [admin-review]
+      tags: [admin-sources]
       security: [{ bearerAuth: [] }]
-      summary: "'Source view' — jump from a lexeme/translation to the original scanned/extracted record"
+      summary: >
+        'Source view' — the entry as in the original (headword/body spans B/I), neighbours ±5 in the same import
+        batch, file, edition, location, parse status and notes, and the lexemes that cite it. Read only (rule 5).
       parameters:
-        - { name: sourceId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: entryId, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
         '200': { description: OK }
+        '404': { description: Not found }
 
   # --------------------------------------------------------- admin: content
-  /admin/lessons/{lessonId}/blocks:
-    put:
-      tags: [admin-content]
-      security: [{ bearerAuth: [] }]
-      summary: Replace the ordered block list for a lesson (lesson builder save)
-      parameters:
-        - { name: lessonId, in: path, required: true, schema: { type: string, format: uuid } }
-      responses:
-        '200': { description: OK }
-
-  /admin/exercises:
-    post:
-      tags: [admin-content]
-      security: [{ bearerAuth: [] }]
-      summary: Create an exercise (config validated against its type's JSON Schema — see exercise-config-schemas)
-      responses:
-        '201': { description: Created }
-
+  # Упражнения создаются в уроке: POST /admin/lessons/{id}/exercises (этап 5). AI-генерация — не в этапе 5
+  # (17-stage5-plan.md, шаг 4): описание ниже — задел, метода пока нет.
   /admin/exercises/ai-generate:
     post:
       tags: [admin-content]
@@ -502,15 +770,591 @@ paths:
       responses:
         '202': { description: Suggestions queued for review }
 
-  /admin/courses/{courseId}/publish:
+  # «Курс» (15-stage4-plan.md, шаг 1): дерево курс → уровень → раздел → тема → урок. Пишут автор,
+  # редактор, владелец; каждая правка — в ops.revisions; урок не удаляется, а скрывается.
+  /admin/course:
+    get:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: The course tree — levels, sections, topics (with CEFR goal) and lessons (status, hidden, goal, block count)
+      responses:
+        '200': { description: OK }
+
+  /admin/course/sections:
     post:
       tags: [admin-content]
       security: [{ bearerAuth: [] }]
-      summary: Resolve the current draft content tree into an immutable release snapshot
-      parameters:
-        - { name: courseId, in: path, required: true, schema: { type: string, format: uuid } }
+      summary: Add a section at the end of a level
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [level_id, title], properties: { level_id: { type: string, format: uuid }, title: { type: string, maxLength: 200 } } } } }
       responses:
-        '201': { description: Release created }
+        '201': { description: 'Created — { id }' }
+        '400': { description: Invalid payload or unknown level }
+
+  /admin/course/sections/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Rename a section
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [title], properties: { title: { type: string, maxLength: 200 } } } } }
+      responses:
+        '200': { description: 'OK — { changed }' }
+    delete:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Delete an empty section
+      responses:
+        '200': { description: Deleted }
+        '409': { description: The section still has topics }
+
+  /admin/course/sections/{id}/move:
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Move a section to a 0-based position within its level
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [position], properties: { position: { type: integer, minimum: 0 } } } } }
+      responses:
+        '200': { description: 'OK — { order }' }
+
+  /admin/course/topics:
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Add a topic (a communicative situation, optional CEFR goal) at the end of a section
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [section_id, title], properties: { section_id: { type: string, format: uuid }, title: { type: string, maxLength: 200 }, goal: { type: string, maxLength: 500, nullable: true } } } } }
+      responses:
+        '201': { description: 'Created — { id }' }
+
+  /admin/course/topics/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Edit a topic's title or goal
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { title: { type: string, maxLength: 200 }, goal: { type: string, maxLength: 500, nullable: true } } } } }
+      responses:
+        '200': { description: 'OK — { changed }' }
+    delete:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Delete an empty topic (lessons are never deleted — move or hide them)
+      responses:
+        '200': { description: Deleted }
+        '409': { description: The topic still has lessons }
+
+  /admin/course/topics/{id}/move:
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Move a topic to a section of the same course at a 0-based position
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [section_id, position], properties: { section_id: { type: string, format: uuid }, position: { type: integer, minimum: 0 } } } } }
+      responses:
+        '200': { description: 'OK — { order }' }
+
+  /admin/course/lessons:
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Add a draft lesson at the end of a topic
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [topic_id, title], properties: { topic_id: { type: string, format: uuid }, title: { type: string, maxLength: 200 }, goal: { type: string, maxLength: 500, nullable: true } } } } }
+      responses:
+        '201': { description: 'Created — { id }' }
+
+  /admin/course/lessons/{id}:
+    patch:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: >
+        Edit a lesson's title, goal or hidden flag. A title or goal change on a lesson in review or reviewed
+        sends it back to draft; hiding keeps the status (a hidden lesson stays out of releases).
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { title: { type: string, maxLength: 200 }, goal: { type: string, maxLength: 500, nullable: true }, is_hidden: { type: boolean } } } } }
+      responses:
+        '200': { description: 'OK — { changed }' }
+
+  /admin/course/lessons/{id}/move:
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Move a lesson to a topic of the same course at a 0-based position
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [topic_id, position], properties: { topic_id: { type: string, format: uuid }, position: { type: integer, minimum: 0 } } } } }
+      responses:
+        '200': { description: 'OK — { order }' }
+
+  /admin/course/lessons/{id}/copy:
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Copy a lesson with its blocks right after the original, as a draft
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '201': { description: 'Created — { id, blocks }' }
+
+  # Конструктор урока (15-stage4-plan.md, шаг 2). Схема props — своя у каждого типа блока
+  # (apps/api/src/lessons/blocks.ts), schema_version = 1; карточка слова хранит только ссылку на слово.
+  /admin/lessons/{id}:
+    get:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: >
+        Lesson with its blocks (each with schema problems), the words its word cards point to (from the dictionary,
+        not copied), referenced grammar topics, and checks — incomplete blocks, unapproved words, broken links.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: OK }
+        '404': { description: Not found }
+
+  /admin/lessons/{id}/blocks:
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: >
+        Add a block (author, editor, owner). Without props — an empty block the author fills in; with props — validated
+        against the type's schema (word card: an existing lexeme and its sense; rule: an existing grammar topic).
+        Any block change sends a lesson in review or reviewed back to draft.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [block_type]
+              properties:
+                block_type: { type: string, enum: [text, rule, word_card, example, table, dialogue, reading, image, audio, video, exercise, test, review] }
+                props: { type: object }
+                position: { type: integer, minimum: 0 }
+      responses:
+        '201': { description: 'Created — { id }' }
+        '400': { description: 'Props do not match the type schema (message in Russian, issues[])' }
+
+  /admin/lesson-blocks/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Replace a block's props (validated against its type schema)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [props], properties: { props: { type: object } } } } }
+      responses:
+        '200': { description: 'OK — { changed }' }
+        '400': { description: Props do not match the type schema }
+    delete:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Delete a block; the rest are renumbered
+      responses:
+        '200': { description: Deleted }
+
+  /admin/lesson-blocks/{id}/move:
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Move a block to a 0-based position within its lesson
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [position], properties: { position: { type: integer, minimum: 0 } } } } }
+      responses:
+        '200': { description: 'OK — { order }' }
+
+  /admin/grammar:
+    get:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Grammar reference topics (title, explanation, examples) with how many rule blocks use each
+      responses:
+        '200': { description: OK }
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Add a grammar topic
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title: { type: string, maxLength: 200 }
+                explanation_md: { type: string }
+                examples: { type: array, items: { type: object, properties: { kt: { type: string }, ru: { type: string } } } }
+      responses:
+        '201': { description: 'Created — { id }' }
+
+  /admin/grammar/{id}:
+    patch:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Replace a grammar topic's title, explanation and examples
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [title], properties: { title: { type: string }, explanation_md: { type: string }, examples: { type: array, items: { type: object } } } } } }
+      responses:
+        '200': { description: 'OK — { changed }' }
+
+  # Библиотека материалов (15-stage4-plan.md, шаг 3): записи источников уроков, «Культуры речи» и
+  # «Этикета», загруженные на этапе 1 (src.source_entries), — только чтение и вставка в урок.
+  /admin/lessons/{id}/exercises:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: >
+        Exercises of a lesson (stage 5): config, problems (schema errors; unapproved or missing dictionary data),
+        ready flag and the learner view (`presented`: task + answer key, the same that goes into a release).
+      responses:
+        '200': { description: 'OK — exercise[]' }
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: >
+        Create an exercise (author, editor, owner) together with its `exercise` block in the lesson. Without config —
+        an empty template; with config — validated against the type schema. Sends a reviewed lesson back to draft.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [exercise_type]
+              properties:
+                exercise_type: { type: string, enum: [choose_translation, choose_word, match, type_answer, assemble, find_error, choose_form, transform, fill_blanks, reading_question, translate, free_response] }
+                title: { type: string, maxLength: 200 }
+                config: { type: object }
+                position: { type: integer, minimum: 0 }
+      responses:
+        '201': { description: 'Created — { id, block_id }' }
+        '400': { description: 'Config does not match the type schema (message in Russian, issues[])' }
+
+  /admin/lessons/{id}/exercises/from-words:
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: >
+        Draft exercises from the lesson's word cards (stage 5, step 5): choose_translation and type_answer per word
+        (distractors — other words of the lesson), one match per lesson. Exercises already made for a word and type are
+        not repeated.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '201': { description: 'Created — { created, ids }' }
+        '400': { description: No word cards in the lesson }
+
+  /admin/exercises/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: One exercise with problems and the learner view
+      responses:
+        '200': { description: OK }
+        '404': { description: Not found }
+    patch:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Change title and/or config (validated). Accepted answers are defined here (sections 19–20 of the spec)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { title: { type: string }, config: { type: object } } } } }
+      responses:
+        '200': { description: 'OK — { changed }' }
+        '400': { description: Config does not match the type schema }
+    delete:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Delete the exercise and its block
+      responses:
+        '200': { description: 'OK — { deleted: true }' }
+
+  /admin/exercises/{id}/check:
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: >
+        Check an answer the way the app will (preview). Outcomes: primary, accepted, typo_tolerant, wrong_form,
+        rejected, empty; partial for match / fill_blanks; submitted for free_response (no auto-check).
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                answer: { type: string }
+                choice: { type: string }
+                index: { type: integer, minimum: 0 }
+                pairs: { type: array, items: { type: array, items: { type: string }, minItems: 2, maxItems: 2 } }
+                answers: { type: array, items: { type: string } }
+      responses:
+        '200': { description: 'OK — { outcome, correct, expected?, hint?, details? }' }
+        '400': { description: 'Exercise not ready (problem in Russian)' }
+
+  /admin/library/summary:
+    get:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Item counts per material (lessons, speech_errors, speech_appendix, etiquette, textbooks, reading) and per type
+      responses:
+        '200': { description: OK }
+
+  /admin/library:
+    get:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Search library items (heading-only lesson blocks excluded)
+      parameters:
+        - { name: material, in: query, schema: { type: string, enum: [lessons, speech_errors, speech_appendix, etiquette, textbooks, reading] } }
+        - { name: type, in: query, schema: { type: string }, description: 'lesson block / etiquette section type: dialogue, poem, proverbs, pair_list…' }
+        - { name: q, in: query, schema: { type: string }, description: text search over heading and body }
+        - { name: limit, in: query, schema: { type: integer, default: 30, maximum: 100 } }
+        - { name: offset, in: query, schema: { type: integer, default: 0 } }
+      responses:
+        '200': { description: 'OK — { total, items: [{ id, material, type, title, lesson, text[], pairs[], label, used_in }] }' }
+
+  /admin/library/{id}:
+    get:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: A library item — text, KT–RU pairs, source label, lessons that already use it, block types it can be inserted as
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: OK }
+        '404': { description: Not in the library }
+
+  /admin/library/{id}/insert:
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: >
+        Insert the item into a lesson as an example, table, dialogue or reading block (author, editor, owner). The text is
+        copied into the block with source {kind: library, ref: <entry id>, label}; the library item itself never changes.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lesson_id, as]
+              properties:
+                lesson_id: { type: string, format: uuid }
+                as: { type: string, enum: [example, table, dialogue, reading, find_error] }
+                position: { type: integer, minimum: 0 }
+      responses:
+        '201': { description: 'Created — { block_id, truncated } (rows over the block limit, to add as a second block)' }
+        '400': { description: The item cannot be inserted as this block type }
+
+  # Проверка урока и публикация (15-stage4-plan.md, шаг 4). Барьер 0017: «проверено» у урока ставит только
+  # проверяющий или владелец, не правивший содержимое урока; релиз публикует только владелец, он неизменяем.
+  /admin/lessons/{id}/submit:
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Send a draft lesson for review (author, editor, owner); incomplete blocks, broken links or an empty lesson refuse it
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        content: { application/json: { schema: { type: object, properties: { note: { type: string, nullable: true } } } } }
+      responses:
+        '200': { description: 'OK — { status: in_review }' }
+        '409': { description: 'Not a draft, or a blocking check' }
+
+  /admin/lessons/{id}/approve:
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Mark a lesson in review as reviewed (reviewer, owner — not someone who edited its content)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        content: { application/json: { schema: { type: object, properties: { note: { type: string, nullable: true } } } } }
+      responses:
+        '200': { description: 'OK — { status: reviewed }' }
+        '403': { description: 'Wrong role, or four-eyes (you edited this lesson)' }
+        '409': { description: Not in review }
+
+  /admin/lessons/{id}/return:
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Send a lesson in review or reviewed back to draft with a required note (reviewer, owner)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [note], properties: { note: { type: string, minLength: 1 } } } } }
+      responses:
+        '200': { description: 'OK — { status: draft }' }
+
+  /admin/releases:
+    get:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Published releases, newest first (version, note, summary, who and when)
+      responses:
+        '200': { description: OK }
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: >
+        Publish the next release (owner only): an immutable snapshot of reviewed, non-hidden lessons whose words are all
+        approved and blocks complete; word cards and grammar topics resolved inside the snapshot; media without a file and
+        exercise placeholders left out. Refused when nothing changed since the previous release.
+      requestBody:
+        content: { application/json: { schema: { type: object, properties: { note: { type: string, nullable: true } } } } }
+      responses:
+        '201': { description: 'Created — { version, published_at, lessons, held, added, changed, removed }' }
+        '403': { description: Only the owner publishes }
+        '409': { description: 'Nothing to include, or nothing changed' }
+
+  /admin/releases/preview:
+    get:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: What the next release would contain — each lesson included / held (with reasons) / skipped, and the diff with the previous release
+      responses:
+        '200': { description: OK }
+
+  /admin/releases/{version}:
+    get:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: A published release with its full snapshot
+      parameters:
+        - { name: version, in: path, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: OK }
+        '404': { description: No such release }
+
+  # Медиа (15-stage4-plan.md, шаг 5): картинки и видео из сети или сгенерированные (решение владельца 8),
+  # с происхождением и лицензией (раздел 44 ТЗ). Тип файла — по содержимому; SVG не принимается.
+  /admin/media:
+    get:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Media files with their provenance, what they lack for a release (problems) and how many blocks use them
+      parameters:
+        - { name: kind, in: query, schema: { type: string, enum: [image, video, audio] } }
+      responses:
+        '200': { description: OK }
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: >
+        Upload a file (author, editor, owner), multipart/form-data — file plus origin (web | generated | own), caption_ru,
+        author, source_page, license (cc0 | cc_by | cc_by_sa | none), generator, generated_on. Type is detected from the
+        bytes (JPEG, PNG, WebP, GIF up to 10 MB; MP4, WebM up to 50 MB; MP3, OGG, M4A up to 20 MB).
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, origin]
+              properties:
+                file: { type: string, format: binary }
+                origin: { type: string, enum: [web, generated, own] }
+                caption_ru: { type: string }
+                author: { type: string }
+                source_page: { type: string }
+                license: { type: string, enum: [cc0, cc_by, cc_by_sa, none] }
+                generator: { type: string }
+                generated_on: { type: string, format: date }
+      responses:
+        '201': { description: 'Created — { id, kind, problems }' }
+        '400': { description: 'Not an accepted file type, or invalid fields' }
+        '413': { description: File too large }
+
+  /admin/media/link:
+    post:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Add a video by https link (no copy kept), with the same provenance fields
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [external_url, origin], properties: { external_url: { type: string }, origin: { type: string } } } } }
+      responses:
+        '201': { description: 'Created — { id, kind, problems }' }
+
+  /admin/media/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: A media file's details and the lessons that use it
+      responses:
+        '200': { description: OK }
+    patch:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: Edit provenance and caption; reviewed lessons using the file go back to draft
+      responses:
+        '200': { description: 'OK — { changed, lessons_back_to_draft }' }
+
+  /admin/media/{id}/file:
+    get:
+      tags: [admin-content]
+      security: [{ bearerAuth: [] }]
+      summary: The file's bytes for staff (nosniff, private cache)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: The file }
+
+  /media/{id}:
+    get:
+      tags: [lexicon]
+      security: []
+      summary: A media file for learners — only files that are part of a published release (no sign-in)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: The file }
+        '404': { description: Not found or not published }
 
   # ---------------------------------------------------------- analytics
   /admin/analytics/lesson-completion:
@@ -536,6 +1380,27 @@ components:
     ReviewStatus:
       type: string
       enum: [pending, postponed, decided, rejected, translation_only]
+    ConflictRule:
+      type: string
+      enum: [unattached, duplicate, changed, label]
+    LexemeStatus:
+      type: string
+      enum: [draft, imported, needs_review, verified, approved]
+    DictLexemeRow:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        lemma: { type: string }
+        lexeme_kind: { type: string }
+        homonym_index: { type: integer, nullable: true }
+        review_status: { $ref: '#/components/schemas/LexemeStatus' }
+        sense_count: { type: integer }
+        returned_senses: { type: integer }
+        senses_preview: { type: string, nullable: true }
+        sources: { type: array, nullable: true, items: { type: string } }
+        open_conflicts: { type: integer }
+        decided: { type: object, nullable: true, description: 'queue decision that created the lexeme: by, by_id, at, in_batch, group_id' }
+        last_review: { type: object, nullable: true, description: 'latest review action: action, by, at' }
     ReviewGroupRow:
       type: object
       properties:
@@ -600,50 +1465,43 @@ components:
         note: { type: string, nullable: true }
     RegisterRequest:
       type: object
-      required: [email, password]
+      required: [email, password, device_id]
       properties:
         email: { type: string, format: email }
         password: { type: string, minLength: 8 }
-        display_name: { type: string }
+        display_name: { type: string, maxLength: 100 }
+        device_id: { type: string, maxLength: 100, pattern: '^[\w.:-]+$' }
     LoginRequest:
       type: object
       required: [email, password]
       properties:
         email: { type: string, format: email }
         password: { type: string }
-        device_id: { type: string, maxLength: 100, pattern: '^[\w.:-]+$', description: 'Stable id of this browser/device; default web-admin' }
+        device_id: { type: string, maxLength: 100, pattern: '^[\w.:-]+$', description: 'Stable id of this browser/device; staff default web-admin, required for learners' }
     AuthTokens:
       type: object
       properties:
         access_token: { type: string }
         refresh_token: { type: string }
+        refresh_expires_at: { type: string, format: date-time }
         expires_in: { type: integer }
-    ExerciseSubmission:
-      type: object
-      required: [client_event_id, answer]
-      properties:
-        client_event_id: { type: string, format: uuid, description: "for idempotent offline sync" }
-        answer: { type: object, description: "shape depends on exercise_type" }
-        response_ms: { type: integer }
-    ExerciseResult:
-      type: object
-      properties:
-        correct: { type: boolean }
-        matched_rule: { type: string, enum: [primary, accepted, typo_tolerant, rejected] }
-        correct_answer_shown: { type: string }
-        srs_next_review_at: { type: string, format: date-time }
+        user: { type: object, properties: { id: { type: string }, name: { type: string }, role: { type: string } } }
     SyncPushBatch:
       type: object
-      required: [device_id, events]
+      required: [events]
       properties:
-        device_id: { type: string }
+        app_version: { type: string }
         events:
           type: array
+          maxItems: 500
           items:
             type: object
-            required: [client_event_id, kind, occurred_at, payload]
+            required: [client_event_id, kind, occurred_at]
+            description: >-
+              kind=answer: source (lesson|review), sense_id, exercise_id, exercise_type, lesson_id, release_version,
+              outcome, response_ms, answer. kind=progress: lesson_id, release_version, status (in_progress|completed).
+              kind=favorite: lexeme_id, action (add|remove). kind=study: sense_id, action. kind=setting: field, value.
             properties:
               client_event_id: { type: string, format: uuid }
-              kind: { type: string, enum: [review_event, xp_event, progress_event, setting_change] }
-              occurred_at: { type: string, format: date-time }
-              payload: { type: object }
+              kind: { type: string, enum: [answer, progress, favorite, study, setting] }
+              occurred_at: { type: string, format: date-time, description: 'Client time of the action; clamped to [device login, server time + 10 min]' }

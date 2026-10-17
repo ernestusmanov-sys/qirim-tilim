@@ -66,3 +66,61 @@ export function streak(goalDays: Set<string>, today: string): number {
 export function goalDays(byDay: Map<string, number>, dailyGoal: number): Set<string> {
   return new Set([...byDay].filter(([, xp]) => xp >= dailyGoal).map(([d]) => d));
 }
+
+/** Самая длинная серия за всё время (для достижения «неделя подряд»). */
+export function longestStreak(goalDaysSet: Set<string>): number {
+  let best = 0;
+  for (const d of goalDaysSet) {
+    if (goalDaysSet.has(prevDay(d))) continue;          // не начало серии
+    let n = 0;
+    let day = d;
+    while (goalDaysSet.has(day)) { n += 1; day = nextDay(day); }
+    best = Math.max(best, n);
+  }
+  return best;
+}
+
+function nextDay(day: string): string {
+  return new Date(Date.parse(`${day}T12:00:00Z`) + 24 * 3600_000).toISOString().slice(0, 10);
+}
+
+export interface XpSummary {
+  total: number;
+  today: number;
+  daily_goal: number;
+  goal_met_today: boolean;
+  level: { level: number; from: number; to: number };
+  streak: number;
+  longest_streak: number;
+  /** XP по дням (вместе с бонусом за цель), `YYYY-MM-DD` → XP. */
+  by_day: Record<string, number>;
+}
+
+/**
+ * Всё про XP из событий: ответы (по результату проверки), первое прохождение каждого урока, бонус за
+ * выполненную ежедневную цель. Одинаково на сервере и в приложении — так XP с двух устройств не
+ * задваивается и не расходится.
+ */
+export function summarizeXp(input: {
+  answers: Array<{ occurred_at: string; outcome: GradeOutcome }>;
+  /** Первое прохождение урока — по одному событию на урок. */
+  completions: Array<{ occurred_at: string }>;
+  dailyGoal: number;
+  timeZone: string;
+  now?: Date;
+}): XpSummary {
+  const earned = [
+    ...input.answers.map((a) => ({ occurred_at: a.occurred_at, amount: xpForAnswer(a.outcome) })),
+    ...input.completions.map((c) => ({ occurred_at: c.occurred_at, amount: XP.lesson_completed })),
+  ].filter((e) => e.amount > 0);
+  const byDay = xpByDay(earned, input.timeZone);
+  const days = goalDays(byDay, input.dailyGoal);
+  for (const d of days) byDay.set(d, (byDay.get(d) ?? 0) + XP.daily_goal);
+  const today = localDay((input.now ?? new Date()).toISOString(), input.timeZone);
+  const total = [...byDay.values()].reduce((a, b) => a + b, 0);
+  return {
+    total, today: byDay.get(today) ?? 0, daily_goal: input.dailyGoal, goal_met_today: days.has(today),
+    level: levelForXp(total), streak: streak(days, today), longest_streak: longestStreak(days),
+    by_day: Object.fromEntries([...byDay].sort(([a], [b]) => a.localeCompare(b))),
+  };
+}

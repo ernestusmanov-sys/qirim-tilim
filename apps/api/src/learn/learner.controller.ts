@@ -1,0 +1,116 @@
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, ParseIntPipe, Patch, Post, Req, Res, UnauthorizedException, UseGuards } from "@nestjs/common";
+import { verify } from "@node-rs/argon2";
+import type { Request, Response } from "express";
+import { z } from "zod";
+import { LearnerGuard, LearnerRequest } from "../auth/learner.guard";
+import { DbService } from "../db/db.service";
+import { parse } from "../validation";
+import { LearnContentService } from "./content.service";
+import { PushBody, SyncEvent } from "./sync.schemas";
+import { SyncService } from "./sync.service";
+
+const ProfilePatch = z.object({ display_name: z.string().trim().min(1, "Нужно имя").max(100) });
+const DeleteMe = z.object({ password: z.string().min(1).max(200) });
+
+/** Профиль ученика (раздел 50 ТЗ): имя, почта; удаление аккаунта — с паролем, удаляет все данные ученика. */
+@Controller("me")
+@UseGuards(LearnerGuard)
+export class MeController {
+  constructor(@Inject(DbService) private readonly db: DbService) {}
+
+  @Get()
+  async get(@Req() req: LearnerRequest) {
+    const [u] = await this.db.query("SELECT id, email, display_name, created_at FROM learn.users WHERE id = $1", [req.learner.id]);
+    return u;
+  }
+
+  @Patch()
+  async patch(@Body() body: unknown, @Req() req: LearnerRequest) {
+    const { display_name } = parse(ProfilePatch, body);
+    const [u] = await this.db.query(
+      "UPDATE learn.users SET display_name = $2 WHERE id = $1 RETURNING id, email, display_name, created_at", [req.learner.id, display_name]);
+    return u;
+  }
+
+  /** Удаление аккаунта: ученик и всё его (события, SRS, прогресс, входы) — каскадом (миграция 0023). */
+  @Delete()
+  @HttpCode(204)
+  async remove(@Body() body: unknown, @Req() req: LearnerRequest) {
+    const { password } = parse(DeleteMe, body ?? {});
+    const [u] = await this.db.query<{ password_hash: string | null }>("SELECT password_hash FROM learn.users WHERE id = $1", [req.learner.id]);
+    if (!u?.password_hash || !(await verify(u.password_hash, password).catch(() => false))) {
+      throw new UnauthorizedException("Неверный пароль");
+    }
+    await this.db.query("DELETE FROM learn.users WHERE id = $1", [req.learner.id]);
+  }
+}
+
+/** Контент для приложения без сети (раздел 37 ТЗ): курс, релиз, словарь. */
+@Controller("learn")
+@UseGuards(LearnerGuard)
+export class LearnContentController {
+  constructor(@Inject(LearnContentService) private readonly content: LearnContentService) {}
+
+  @Get("course")
+  course() {
+    return this.content.course();
+  }
+
+  @Get("releases/:version")
+  release(@Param("version", ParseIntPipe) version: number) {
+    return this.content.release(version);
+  }
+
+  /** Словарный пакет. Версия — в ETag: та же версия у приложения → 304 без тела. */
+  @Get("dictionary")
+  async dictionary(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const pkg = await this.content.dictionaryPackage();
+    const etag = `"${pkg.version}"`;
+    res.setHeader("ETag", etag);
+    res.setHeader("Cache-Control", "private, no-cache");
+    if (req.headers["if-none-match"] === etag) {
+      res.status(304);
+      return;
+    }
+    return pkg;
+  }
+}
+
+/** Синхронизация событий ученика (`04-offline-sync.md`). */
+@Controller("sync")
+@UseGuards(LearnerGuard)
+export class SyncController {
+  constructor(@Inject(SyncService) private readonly sync: SyncService) {}
+
+  @Post("push")
+  @HttpCode(200)
+  push(@Body() body: unknown, @Req() req: LearnerRequest) {
+    const { events, app_version } = parse(PushBody, body);
+    const checked = events.map((raw) => {
+      const r = SyncEvent.safeParse(raw);
+      return r.success ? { raw, parsed: r.data } : { raw, parsed: null, error: r.error.issues[0]?.message ?? "invalid" };
+    });
+    return this.sync.push(req.learner, checked, app_version);
+  }
+
+  @Get("pull")
+  pull(@Req() req: LearnerRequest) {
+    return this.sync.pull(req.learner);
+  }
+}
+
+/**
+ * Обновление приложения (решение 15: прямой APK с нашего сервера). Без входа: приложение спрашивает
+ * и до входа. Версии и ссылка — из окружения: выкладка нового APK не требует нового кода.
+ */
+@Controller("app")
+export class AppVersionController {
+  @Get("version")
+  version() {
+    return {
+      latest: process.env.APP_LATEST_VERSION || null,
+      min_supported: process.env.APP_MIN_VERSION || null,
+      apk_url: process.env.APP_APK_URL || null,
+    };
+  }
+}

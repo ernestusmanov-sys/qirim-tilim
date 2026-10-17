@@ -22,10 +22,17 @@ export class DbService implements OnModuleDestroy {
    * (набросок в 0001_init.sql): решения в lang.* может принять только человек.
    */
   async tx<T>(actorId: string, fn: (c: PoolClient) => Promise<T>): Promise<T> {
+    return this.transaction(async (client) => {
+      await client.query("SELECT set_config('app.actor_type', 'human', true), set_config('app.actor_id', $1, true)", [actorId]);
+      return fn(client);
+    });
+  }
+
+  /** Транзакция без автора — для данных ученика (learn.*), куда барьер для AI не смотрит. */
+  async transaction<T>(fn: (c: PoolClient) => Promise<T>): Promise<T> {
     const client = await this.pool.connect();
     try {
       await client.query("BEGIN");
-      await client.query("SELECT set_config('app.actor_type', 'human', true), set_config('app.actor_id', $1, true)", [actorId]);
       const result = await fn(client);
       await client.query("COMMIT");
       return result;

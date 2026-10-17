@@ -23,6 +23,7 @@ describe("present + grade", () => {
     expect(grade(p, { choice: "ребёнок" }).correct).toBe(true);
     expect(grade(p, { choice: "дом" }).outcome).toBe("rejected");
     expect(grade(p, {}).outcome).toBe("empty");
+    expect(p.trains).toEqual([{ lexeme_id: "w1", sense_id: "w1-s" }]);   // дистракторы не тренируются
   });
 
   it("ввести перевод: допустимый перевод из словаря — верно, опечатка — помечена", () => {
@@ -38,6 +39,7 @@ describe("present + grade", () => {
       config: { pairs: [{ lexeme_id: "w1" }, { lexeme_id: "w2" }] } }, words);
     expect(grade(p, { pairs: [["бала", "ребёнок"], ["китап", "книга"]] }).outcome).toBe("primary");
     expect(grade(p, { pairs: [["бала", "ребёнок"], ["китап", "дом"]] }).outcome).toBe("partial");
+    expect(p.trains.map((t) => t.lexeme_id)).toEqual(["w1", "w2"]);
   });
 
   it("неутверждённое слово — в замечаниях (в релиз не войдёт)", () => {

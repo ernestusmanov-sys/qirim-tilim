@@ -1,6 +1,8 @@
 /** Роли сотрудников и права (05-security.md, матрица прав; решение владельца — вопрос 8). */
 export const STAFF_ROLES = ["owner", "editor", "reviewer", "author", "analyst", "support"] as const;
 export type StaffRole = (typeof STAFF_ROLES)[number];
+/** Ученик (решение 7: аккаунты ученика и сотрудника разделены — у них разные входы и токены). */
+export const LEARNER_ROLE = "learner";
 
 /** Читать очередь и карточки: все, кто видит режим «Источник» (support — нет). */
 export const REVIEW_READ: StaffRole[] = ["owner", "editor", "reviewer", "author", "analyst"];

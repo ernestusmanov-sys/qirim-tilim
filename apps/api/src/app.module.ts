@@ -2,11 +2,15 @@ import { Module } from "@nestjs/common";
 import { JwtModule } from "@nestjs/jwt";
 import { AuthController } from "./auth/auth.controller";
 import { AuthGuard } from "./auth/auth.guard";
+import { LearnerGuard } from "./auth/learner.guard";
 import { loadKeys } from "./auth/keys";
 import { TokensService } from "./auth/tokens.service";
 import { DbModule } from "./db/db.module";
 import { HealthController } from "./health.controller";
 import { JournalController } from "./journal/journal.controller";
+import { LearnContentService } from "./learn/content.service";
+import { AppVersionController, LearnContentController, MeController, SyncController } from "./learn/learner.controller";
+import { SyncService } from "./learn/sync.service";
 import { ExercisesController } from "./exercises/exercises.controller";
 import { ExerciseViews } from "./exercises/exercise-views.service";
 import { ExercisesService } from "./exercises/exercises.service";
@@ -39,7 +43,9 @@ const keys = loadKeys();
     DbModule,
     JwtModule.register({ privateKey: keys.privateKey, publicKey: keys.publicKey, signOptions: { algorithm: "RS256" } }),
   ],
-  controllers: [HealthController, AuthController, ReviewController, DictionaryController, ConflictsController, SourcesController, JournalController, CourseController, LessonsController, LibraryController, ReleasesController, MediaController, PublicMediaController, ExercisesController],
-  providers: [AuthGuard, ReviewService, TokensService, DictionaryService, ConflictsService, SourcesService, JournalService, CourseService, LessonsService, GrammarService, LibraryService, ReleasesService, MediaService, LocalMediaStorage, ExercisesService, ExerciseViews],
+  controllers: [HealthController, AuthController, ReviewController, DictionaryController, ConflictsController, SourcesController, JournalController, CourseController, LessonsController, LibraryController, ReleasesController, MediaController, PublicMediaController, ExercisesController,
+    MeController, LearnContentController, SyncController, AppVersionController],
+  providers: [AuthGuard, ReviewService, TokensService, DictionaryService, ConflictsService, SourcesService, JournalService, CourseService, LessonsService, GrammarService, LibraryService, ReleasesService, MediaService, LocalMediaStorage, ExercisesService, ExerciseViews,
+    LearnerGuard, LearnContentService, SyncService],
 })
 export class AppModule {}

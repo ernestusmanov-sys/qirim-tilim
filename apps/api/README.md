@@ -58,3 +58,24 @@ DATABASE_URL=postgres://qirim:...@localhost:5432/qirim_tilim_test npm test
 | POST | `/admin/review/batch-confirm` | owner, editor, reviewer |
 | GET | `/admin/lexemes?q=` | owner, editor, reviewer, author, analyst |
 | GET | `/health` | все |
+
+## Эндпоинты приложения ученика (этап 6)
+
+Вход ученика отдельный от входа сотрудника (решение 7): у токена `aud = learner`, админка такой
+токен не принимает, приложение — токен сотрудника. Приложение работает без сети: скачивает релиз и
+словарный пакет, проверяет ответы на устройстве (`packages/answer-check`), шлёт события в
+`/sync/push`, производное состояние (SRS, прогресс, XP) получает из `/sync/pull`
+(`docs/architecture/04-offline-sync.md`, `18-stage6-plan.md`).
+
+| Метод | Путь | Что |
+|---|---|---|
+| POST | `/auth/register`, `/auth/login` | регистрация и вход ученика; refresh-токен — в теле |
+| GET / PATCH / DELETE | `/me` | профиль; удаление аккаунта — с паролем, удаляет все данные ученика |
+| GET | `/learn/course`, `/learn/releases/:version` | номер последнего релиза и снимок целиком |
+| GET | `/learn/dictionary` | словарный пакет (только утверждённое), ETag → 304 |
+| POST | `/sync/push` | до 500 событий: `answer`, `progress`, `favorite`, `study`, `setting` |
+| GET | `/sync/pull` | настройки, SRS, прогресс, избранное, XP и серия, достижения |
+| GET | `/app/version` | последняя и минимальная версия APK, ссылка (`APP_*` в окружении) |
+
+Общие пакеты (`packages/answer-check`, `packages/srs`) собираются `tsc` этого приложения при
+`npm install` и перед `typecheck` / `build` / `start:dev`; тесты берут их исходники.

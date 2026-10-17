@@ -147,8 +147,9 @@ export class ReleasesService {
             if (problems.length) { reasons.push(`упражнение: картинка — ${problems.join(", ")}`); continue; }
             lessonMedia.push(m!.id);
           }
-          const { task, key, type, title, id } = e.presented;
-          resolved.push({ type: "exercise", exercise: { id, type, title, task, key } });
+          // trains — какие значения слов тренирует упражнение: ответ ученика идёт в их SRS (этап 6).
+          const { task, key, type, title, id, trains } = e.presented;
+          resolved.push({ type: "exercise", exercise: { id, type, title, task, key, trains } });
           continue;
         }
         const { source, ...props } = b.props as Record<string, unknown> & { source?: { label?: string } };

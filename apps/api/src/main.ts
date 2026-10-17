@@ -1,9 +1,12 @@
 import "reflect-metadata";
 import { NestFactory } from "@nestjs/core";
+import { NestExpressApplication } from "@nestjs/platform-express";
 import { AppModule } from "./app.module";
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // Пачка синхронизации — до 500 событий (learn/sync.schemas.ts): стандартных 100 КБ мало.
+  app.useBodyParser("json", { limit: "2mb" });
   // Админка (Next.js) работает на хосте отдельно (07-repo-infra.md) — разрешаем только её адрес.
   // credentials: true — для httpOnly-cookie с refresh-токеном (auth.controller.ts). Безопасно только
   // со списком адресов, не с «*»: браузер отправит cookie лишь туда, куда пустит CORS.

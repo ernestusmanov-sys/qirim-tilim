@@ -26,6 +26,8 @@ export interface Presented {
   key: Record<string, unknown>;
   /** Что не так с данными: слова нет, не утверждено, нет перевода — упражнение не войдёт в релиз. */
   problems: string[];
+  /** Какие значения слов тренирует упражнение — ответ идёт в их SRS (этап 6). Дистракторы — нет. */
+  trains: Array<{ lexeme_id: string; sense_id: string }>;
 }
 
 export type Grade = Omit<CheckResult, "outcome"> & { outcome: CheckResult["outcome"] | "partial" | "submitted"; details?: unknown };
@@ -80,8 +82,14 @@ export function present(ex: { id: string; exercise_type: ExerciseType; title: st
     if (w.review_status !== "approved") problems.push(`слово «${w.lemma}» не утверждено`);
     return w;
   };
+  const trains: Presented["trains"] = [];
+  const train = (w: DictWord | null, ref: WordRef) => {
+    const s = w ? sense(w, ref) : undefined;
+    if (w && s && !trains.some((t) => t.sense_id === s.id)) trains.push({ lexeme_id: w.id, sense_id: s.id });
+  };
   const base = { id: ex.id, type: ex.exercise_type, title: ex.title };
-  const done = (task: Record<string, unknown>, key: Record<string, unknown>): Presented => ({ ...base, task, key, problems: [...new Set(problems)] });
+  const done = (task: Record<string, unknown>, key: Record<string, unknown>): Presented =>
+    ({ ...base, task, key, problems: [...new Set(problems)], trains });
 
   switch (ex.exercise_type) {
     case "choose_translation":
@@ -89,6 +97,7 @@ export function present(ex: { id: string; exercise_type: ExerciseType; title: st
       const dir = ex.exercise_type === "choose_word" ? "ru_to_kt" : String(c.direction);
       const target = c.word as WordRef;
       const w = word(target);
+      train(w, target);
       const optLang = dir === "kt_to_ru" ? "ru" : "kt";
       const correct = w ? label(w, target, optLang) : null;
       if (w && !correct) problems.push(`у слова «${w.lemma}» нет основного перевода`);
@@ -100,13 +109,14 @@ export function present(ex: { id: string; exercise_type: ExerciseType; title: st
       return done({ direction: dir, prompt, options }, { correct });
     }
     case "match": {
-      const pairs = ((c.pairs as WordRef[]) ?? []).map((p) => { const w = word(p); return w ? [w.lemma, label(w, p, "ru")] as [string, string | null] : null; })
+      const pairs = ((c.pairs as WordRef[]) ?? []).map((p) => { const w = word(p); train(w, p); return w ? [w.lemma, label(w, p, "ru")] as [string, string | null] : null; })
         .filter((p): p is [string, string] => !!p && !!p[1]);
       return done({ left: pairs.map((p) => p[0]), right: shuffle(pairs.map((p) => p[1]), ex.id) }, { pairs });
     }
     case "type_answer": {
       const target = c.word as WordRef;
       const w = word(target);
+      train(w, target);
       const dir = String(c.direction);
       const dict = w ? (dir === "kt_to_ru" ? ruRules(w, target) : ktRules(w)) : [];
       if (w && !dict.some((r) => r.kind === "primary")) problems.push(`у слова «${w.lemma}» нет основного перевода`);
@@ -115,6 +125,7 @@ export function present(ex: { id: string; exercise_type: ExerciseType; title: st
     }
     case "assemble": {
       const w = word(c.word as WordRef);
+      train(w, c.word as WordRef);
       const target = w?.lemma ?? "";
       const units = c.unit === "syllable" && (c.units as string[])?.length ? (c.units as string[]) : [...target];
       if (w && c.unit === "syllable" && normalize(units.join("")) !== normalize(target)) problems.push("слоги не складываются в слово");

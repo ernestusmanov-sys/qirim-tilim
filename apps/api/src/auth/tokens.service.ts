@@ -3,7 +3,7 @@ import { JwtService } from "@nestjs/jwt";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { PoolClient } from "pg";
 import { DbService } from "../db/db.service";
-import { STAFF_ROLES } from "./roles";
+import { LEARNER_ROLE, STAFF_ROLES } from "./roles";
 
 /** Срок жизни access-токена — ACCESS_TOKEN_TTL_MIN (infra/.env.example, по умолчанию 20 минут). */
 export const ACCESS_TTL_MIN = Number(process.env.ACCESS_TOKEN_TTL_MIN ?? 20);
@@ -97,7 +97,8 @@ export class TokensService {
       }
       if (t.expired) throw invalid();
       const lost = !t.active ? "account_disabled"
-        : t.audience === "staff" && !(STAFF_ROLES as readonly string[]).includes(t.role) ? "role_changed" : null;
+        : t.audience === "staff" && !(STAFF_ROLES as readonly string[]).includes(t.role) ? "role_changed"
+          : t.audience === "learner" && t.role !== LEARNER_ROLE ? "role_changed" : null;
       if (lost) {
         await client.query(
           "UPDATE learn.refresh_tokens SET revoked_at = now(), revoked_reason = $2 WHERE family_id = $1 AND revoked_at IS NULL",
@@ -140,8 +141,9 @@ export class TokensService {
        VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
       [user.id, deviceId, familyId, hashToken(refresh), expiresAt, audience]);
     // sid — id входа: AuthGuard проверяет по нему, что вход не отозван (выход, кража, смена роли).
+    // aud — каким входом выдан: токен ученика не открывает админку, токен сотрудника — приложение.
     const access = await this.jwt.signAsync(
-      { sub: user.id, role: user.role, sid: familyId }, { algorithm: "RS256", expiresIn: `${ACCESS_TTL_MIN}m` });
+      { sub: user.id, role: user.role, sid: familyId }, { algorithm: "RS256", expiresIn: `${ACCESS_TTL_MIN}m`, audience });
     const issued: IssuedTokens = {
       access_token: access, expires_in: ACCESS_TTL_MIN * 60, refresh_token: refresh, refresh_expires_at: expiresAt,
       user: { id: user.id, name: user.display_name, role: user.role },

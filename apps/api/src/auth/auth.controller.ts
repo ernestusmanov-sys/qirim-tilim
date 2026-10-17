@@ -1,15 +1,20 @@
-import { Body, Controller, ForbiddenException, HttpCode, Inject, Post, Req, Res, UnauthorizedException } from "@nestjs/common";
+import { Body, ConflictException, Controller, ForbiddenException, HttpCode, Inject, Post, Req, Res, UnauthorizedException } from "@nestjs/common";
 import { hash, verify } from "@node-rs/argon2";
 import type { CookieOptions, Request, Response } from "express";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { DbService } from "../db/db.service";
 import { parse } from "../validation";
-import { ARGON2_OPTIONS, STAFF_ROLES } from "./roles";
+import { ARGON2_OPTIONS, LEARNER_ROLE, STAFF_ROLES } from "./roles";
 import { IssuedTokens, TokensService } from "./tokens.service";
 
 const DeviceId = z.string().trim().min(1).max(100).regex(/^[\w.:-]+$/);
 const Login = z.object({ email: z.string().email(), password: z.string().min(1).max(200), device_id: DeviceId.optional() });
+const LearnerLogin = z.object({ email: z.string().trim().email().max(254), password: z.string().min(1).max(200), device_id: DeviceId });
+const Register = LearnerLogin.extend({
+  password: z.string().min(8, "Пароль — не короче 8 знаков").max(200),
+  display_name: z.string().trim().max(100).optional(),
+});
 const TokenBody = z.object({ refresh_token: z.string().min(1).max(200).optional() }).default({});
 
 /**
@@ -75,6 +80,49 @@ export class AuthController {
     if (!ok) throw new UnauthorizedException("Неверный адрес или пароль");
     const issued = await this.tokens.issueForLogin(user, device_id ?? "web-admin", "staff");
     return this.respond(issued, res, true);
+  }
+
+  /**
+   * Регистрация ученика (этап 6; раздел 50 ТЗ). Аккаунт — всегда ученик: API вставляет только почту,
+   * хеш и имя, роль остаётся по умолчанию (миграция 0023, два барьера). refresh-токен — в теле:
+   * приложение хранит его в защищённом хранилище устройства.
+   */
+  @Post("register")
+  @HttpCode(201)
+  async register(@Body() body: unknown) {
+    const { email, password, device_id, display_name } = parse(Register, body);
+    const passwordHash = await hash(password, ARGON2_OPTIONS);
+    const user = await this.db.transaction(async (c) => {
+      const { rows } = await c.query<{ id: string; role: string; display_name: string }>(
+        `INSERT INTO learn.users(email, password_hash, display_name) VALUES ($1, $2, $3)
+         ON CONFLICT (email) DO NOTHING RETURNING id, role, display_name`,
+        [email.toLowerCase(), passwordHash, display_name || email.split("@")[0]]);
+      if (!rows[0]) throw new ConflictException("Этот адрес уже зарегистрирован — войдите");
+      await c.query("INSERT INTO learn.user_settings(user_id) VALUES ($1)", [rows[0].id]);
+      return rows[0];
+    });
+    await this.registerDevice(user.id, device_id);
+    return this.tokens.issueForLogin(user, device_id, "learner");
+  }
+
+  /** Вход ученика. Сотрудник этим входом не входит (решение 7) — ответ тот же, что на неверный пароль. */
+  @Post("login")
+  @HttpCode(200)
+  async learnerLogin(@Body() body: unknown) {
+    const { email, password, device_id } = parse(LearnerLogin, body);
+    const [user] = await this.db.query<{ id: string; password_hash: string | null; role: string; display_name: string }>(
+      "SELECT id, password_hash, role, display_name FROM learn.users WHERE email = $1", [email.toLowerCase()]);
+    const stored = user?.password_hash ?? (await dummyHash());
+    const valid = await verify(stored, password).catch(() => false);
+    if (!(valid && !!user?.password_hash && user.role === LEARNER_ROLE)) throw new UnauthorizedException("Неверный адрес или пароль");
+    await this.registerDevice(user.id, device_id);
+    return this.tokens.issueForLogin(user, device_id, "learner");
+  }
+
+  /** Устройство — с первого входа: время регистрации ограничивает время событий снизу (04-offline-sync.md). */
+  private async registerDevice(userId: string, deviceId: string) {
+    await this.db.query(
+      "INSERT INTO learn.devices(user_id, device_id) VALUES ($1, $2) ON CONFLICT (user_id, device_id) DO NOTHING", [userId, deviceId]);
   }
 
   /**

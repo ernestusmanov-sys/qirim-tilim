@@ -3,7 +3,7 @@ info:
   title: Qırım Tilim API — draft v0
   version: "0.1.0"
   description: >
-    Draft contract, not for implementation yet. Covers the MVP surface only
+    Draft contract. Covers the MVP surface only
     (learner client + minimum admin actions). Mobile/web/admin all use this
     same API — no client talks to the database directly.
 servers:
@@ -123,141 +123,112 @@ paths:
                   user: { type: object, properties: { id: { type: string }, name: { type: string }, role: { type: string } } }
         '401': { description: Invalid credentials (same response for unknown email and wrong password) }
 
-  # -------------------------------------------------------------- course
-  /courses:
+  # ------------------------------------------------------ learner (stage 6)
+  # The learner app works offline (decision 12): it downloads the latest release snapshot and the
+  # dictionary package, checks answers on the device (packages/answer-check) and sends events via
+  # /sync/push. Derived state (SRS, progress, XP) comes back from /sync/pull. 04-offline-sync.md.
+  /me:
     get:
-      tags: [course]
-      security: []                 # публичный эндпоинт
-      summary: List available courses (learner-facing)
-      responses:
-        '200': { description: OK }
-
-  /courses/{courseId}/tree:
-    get:
-      tags: [course]
-      security: []                 # публичный эндпоинт
-      summary: Levels → sections → topics → lessons for a course, from the latest release
-      parameters:
-        - { name: courseId, in: path, required: true, schema: { type: string, format: uuid } }
-      responses:
-        '200': { description: OK }
-
-  /lessons/{lessonId}:
-    get:
-      tags: [course]
-      summary: Full lesson content (resolved blocks) from the latest release
-      security: [{ bearerAuth: [] }]
-      parameters:
-        - { name: lessonId, in: path, required: true, schema: { type: string, format: uuid } }
-      responses:
-        '200': { description: OK }
-
-  /lessons/{lessonId}/complete:
-    post:
-      tags: [learning]
-      summary: Mark a lesson as completed
-      security: [{ bearerAuth: [] }]
-      parameters:
-        - { name: lessonId, in: path, required: true, schema: { type: string, format: uuid } }
-      responses:
-        '200': { description: Progress + XP updated }
-
-  # ------------------------------------------------------------- lexicon
-  /dictionary/search:
-    get:
-      tags: [lexicon]
-      security: []                 # публичный эндпоинт
-      summary: Search the dictionary in Cyrillic or Latin script
-      parameters:
-        - { name: q, in: query, required: true, schema: { type: string } }
-        - { name: script, in: query, schema: { type: string, enum: [cyr, lat, auto] } }
-      responses:
-        '200': { description: 'Matching lexemes, ranked' }
-
-  /dictionary/lexemes/{lexemeId}:
-    get:
-      tags: [lexicon]
-      security: []                 # публичный эндпоинт
-      summary: Full lexeme card
-      parameters:
-        - { name: lexemeId, in: path, required: true, schema: { type: string, format: uuid } }
-      responses:
-        '200': { description: 'Full lexeme card — senses, forms, examples, audio' }
-
-  /dictionary/lexemes/{lexemeId}/favorite:
-    post:
-      tags: [lexicon]
-      summary: Add a lexeme to favorites
-      security: [{ bearerAuth: [] }]
-      parameters:
-        - { name: lexemeId, in: path, required: true, schema: { type: string, format: uuid } }
-      responses:
-        '204': { description: Added to favorites }
-    delete:
-      tags: [lexicon]
-      summary: Remove a lexeme from favorites
-      security: [{ bearerAuth: [] }]
-      parameters:
-        - { name: lexemeId, in: path, required: true, schema: { type: string, format: uuid } }
-      responses:
-        '204': { description: Removed from favorites }
-
-  # ------------------------------------------------------------ learning
-  /exercises/{exerciseId}/submit:
-    post:
       tags: [learning]
       security: [{ bearerAuth: [] }]
-      summary: Submit an answer; server checks it against answer_rules and logs a review_event
-      parameters:
-        - { name: exerciseId, in: path, required: true, schema: { type: string, format: uuid } }
+      summary: Learner profile (learner token only)
+      responses:
+        '200': { description: 'id, email, display_name, created_at' }
+        '401': { description: Not a learner login }
+    patch:
+      tags: [learning]
+      security: [{ bearerAuth: [] }]
+      summary: Change the learner display name
       requestBody:
         required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/ExerciseSubmission' }
+        content: { application/json: { schema: { type: object, required: [display_name], properties: { display_name: { type: string, maxLength: 100 } } } } }
       responses:
-        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/ExerciseResult' } } } }
-
-  /learning/queue:
-    get:
+        '200': { description: Updated profile }
+    delete:
       tags: [learning]
       security: [{ bearerAuth: [] }]
-      summary: Personalized training queue — due SRS items + weak topics
+      summary: Delete the learner account and all learner data (password required)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [password], properties: { password: { type: string } } } } }
       responses:
-        '200': { description: OK }
+        '204': { description: Deleted }
+        '401': { description: Wrong password }
 
-  /learning/progress:
+  /learn/course:
+    get:
+      tags: [course]
+      security: [{ bearerAuth: [] }]
+      summary: Latest published release of the course (the app decides whether to download it)
+      responses:
+        '200': { description: '{ latest: { release_id, version, published_at, course } | null }' }
+
+  /learn/releases/{version}:
+    get:
+      tags: [course]
+      security: [{ bearerAuth: [] }]
+      summary: Full release snapshot — lessons, blocks, exercises with answer keys and trained senses
+      parameters:
+        - { name: version, in: path, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: '{ release_id, version, published_at, snapshot }' }
+        '404': { description: No such release }
+
+  /learn/dictionary:
+    get:
+      tags: [lexicon]
+      security: [{ bearerAuth: [] }]
+      summary: Dictionary package for offline search — approved words, senses, translations, variants, sources
+      parameters:
+        - { name: If-None-Match, in: header, schema: { type: string }, description: ETag of the package the app already has }
+      responses:
+        '200': { description: '{ version, generated_at, words[] }; ETag = version' }
+        '304': { description: The app already has this version }
+
+  /app/version:
     get:
       tags: [learning]
-      summary: Learner progress summary
-      security: [{ bearerAuth: [] }]
+      security: []
+      summary: Latest app version, minimum supported version and APK link (direct APK, decision 15)
       responses:
-        '200': { description: 'XP, streak, completed lessons, weak words/topics' }
+        '200': { description: '{ latest, min_supported, apk_url } — null when not configured' }
 
   # ---------------------------------------------------------------- sync
-  /sync/pull:
-    get:
-      tags: [sync]
-      summary: Download content and progress changes since a cursor
-      security: [{ bearerAuth: [] }]
-      parameters:
-        - { name: since, in: query, schema: { type: string, format: date-time } }
-        - { name: device_id, in: query, required: true, schema: { type: string } }
-      responses:
-        '200': { description: Content + progress deltas since cursor }
-
   /sync/push:
     post:
       tags: [sync]
       security: [{ bearerAuth: [] }]
-      summary: Upload queued offline events (review_events, xp_events, progress) — idempotent by client event id
+      summary: Upload queued offline events; each event is processed on its own, idempotent by client_event_id
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: '#/components/schemas/SyncPushBatch' }
       responses:
-        '200': { description: 'Accepted, with any server-side conflicts resolved per field' }
+        '200':
+          description: 'Status per event: accepted | duplicate | rejected(reason)'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  server_time: { type: string, format: date-time }
+                  statuses:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        client_event_id: { type: string, nullable: true }
+                        status: { type: string, enum: [accepted, duplicate, rejected] }
+                        reason: { type: string }
+
+  /sync/pull:
+    get:
+      tags: [sync]
+      security: [{ bearerAuth: [] }]
+      summary: Whole derived state of the learner — settings, SRS items, progress, favorites, XP, achievements
+      responses:
+        '200': { description: Derived state; the app replaces its local copy with it }
 
   # --------------------------------------------------------- admin: import
   /admin/sources:
@@ -1494,50 +1465,43 @@ components:
         note: { type: string, nullable: true }
     RegisterRequest:
       type: object
-      required: [email, password]
+      required: [email, password, device_id]
       properties:
         email: { type: string, format: email }
         password: { type: string, minLength: 8 }
-        display_name: { type: string }
+        display_name: { type: string, maxLength: 100 }
+        device_id: { type: string, maxLength: 100, pattern: '^[\w.:-]+$' }
     LoginRequest:
       type: object
       required: [email, password]
       properties:
         email: { type: string, format: email }
         password: { type: string }
-        device_id: { type: string, maxLength: 100, pattern: '^[\w.:-]+$', description: 'Stable id of this browser/device; default web-admin' }
+        device_id: { type: string, maxLength: 100, pattern: '^[\w.:-]+$', description: 'Stable id of this browser/device; staff default web-admin, required for learners' }
     AuthTokens:
       type: object
       properties:
         access_token: { type: string }
         refresh_token: { type: string }
+        refresh_expires_at: { type: string, format: date-time }
         expires_in: { type: integer }
-    ExerciseSubmission:
-      type: object
-      required: [client_event_id, answer]
-      properties:
-        client_event_id: { type: string, format: uuid, description: "for idempotent offline sync" }
-        answer: { type: object, description: "shape depends on exercise_type" }
-        response_ms: { type: integer }
-    ExerciseResult:
-      type: object
-      properties:
-        correct: { type: boolean }
-        matched_rule: { type: string, enum: [primary, accepted, typo_tolerant, rejected] }
-        correct_answer_shown: { type: string }
-        srs_next_review_at: { type: string, format: date-time }
+        user: { type: object, properties: { id: { type: string }, name: { type: string }, role: { type: string } } }
     SyncPushBatch:
       type: object
-      required: [device_id, events]
+      required: [events]
       properties:
-        device_id: { type: string }
+        app_version: { type: string }
         events:
           type: array
+          maxItems: 500
           items:
             type: object
-            required: [client_event_id, kind, occurred_at, payload]
+            required: [client_event_id, kind, occurred_at]
+            description: >-
+              kind=answer: source (lesson|review), sense_id, exercise_id, exercise_type, lesson_id, release_version,
+              outcome, response_ms, answer. kind=progress: lesson_id, release_version, status (in_progress|completed).
+              kind=favorite: lexeme_id, action (add|remove). kind=study: sense_id, action. kind=setting: field, value.
             properties:
               client_event_id: { type: string, format: uuid }
-              kind: { type: string, enum: [review_event, xp_event, progress_event, setting_change] }
-              occurred_at: { type: string, format: date-time }
-              payload: { type: object }
+              kind: { type: string, enum: [answer, progress, favorite, study, setting] }
+              occurred_at: { type: string, format: date-time, description: 'Client time of the action; clamped to [device login, server time + 10 min]' }

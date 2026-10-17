@@ -1,4 +1,4 @@
-import { XP, goalDays, levelForXp, localDay, streak, xpByDay, xpForAnswer } from "../src";
+import { XP, goalDays, levelForXp, localDay, longestStreak, streak, summarizeXp, xpByDay, xpForAnswer } from "../src";
 
 describe("XP", () => {
   it("верно — 2, опечатка и частично — 1 (решение 11), ошибка — 0", () => {
@@ -46,5 +46,33 @@ describe("день, цель, серия", () => {
   it("серия через смену месяца и года", () => {
     expect(streak(new Set(["2026-12-31", "2027-01-01"]), "2027-01-01")).toBe(2);
     expect(streak(new Set(["2026-02-28", "2026-03-01"]), "2026-03-01")).toBe(2);
+  });
+});
+
+describe("summarizeXp", () => {
+  const tz = "Europe/Simferopol";
+  it("ответы + первое прохождение урока + бонус за цель; серия и самая длинная серия", () => {
+    const s = summarizeXp({
+      answers: [
+        { occurred_at: "2026-10-15T08:00:00Z", outcome: "primary" },        // 2
+        { occurred_at: "2026-10-15T08:01:00Z", outcome: "typo_tolerant" },  // 1
+        { occurred_at: "2026-10-15T08:02:00Z", outcome: "rejected" },       // 0
+        { occurred_at: "2026-10-16T08:00:00Z", outcome: "accepted" },       // 2
+      ],
+      completions: [{ occurred_at: "2026-10-15T08:10:00Z" }],               // 10
+      dailyGoal: 10, timeZone: tz, now: new Date("2026-10-16T12:00:00Z"),
+    });
+    expect(s.by_day).toEqual({ "2026-10-15": 13 + 5, "2026-10-16": 2 });
+    expect(s.total).toBe(20);
+    expect(s.today).toBe(2);
+    expect(s.goal_met_today).toBe(false);
+    expect(s.streak).toBe(1);          // вчера цель выполнена, сегодня ещё нет
+    expect(s.longest_streak).toBe(1);
+    expect(s.level.level).toBe(1);
+  });
+
+  it("самая длинная серия — не текущая", () => {
+    expect(longestStreak(new Set(["2026-10-01", "2026-10-02", "2026-10-03", "2026-10-10"]))).toBe(3);
+    expect(longestStreak(new Set())).toBe(0);
   });
 });
