@@ -72,23 +72,36 @@ export async function syncRelease(db: SQLiteDatabase): Promise<number | null> {
   return latest;
 }
 
+/** Слов в одной порции записи словаря. */
+const DICT_CHUNK = 500;
+
 /** Словарный пакет: версия совпала — сервер ответит 304, ничего не качаем. */
 export async function syncDictionary(db: SQLiteDatabase): Promise<number | null> {
   // Поменялся формат поисковой строки — скачать словарь заново, даже если версия та же.
   const format = await kvGet<number>(db, "search_format");
   const current = format === SEARCH_FORMAT ? await kvGet<string>(db, "dictionary_version") : null;
-  const { data } = await api<DictionaryPackage>("/learn/dictionary", { headers: current ? { "If-None-Match": `"${current}"` } : {} });
+  // Пакет — несколько мегабайт: на мобильной сети ему нужно больше обычных 30 секунд.
+  const { data } = await api<DictionaryPackage>("/learn/dictionary",
+    { headers: current ? { "If-None-Match": `"${current}"` } : {}, timeoutMs: 180_000 });
   if (!data) return null;
+  // Порциями во временную таблицу, затем одна короткая подмена: долгая запись не держит базу —
+  // иначе действия ученика в это время падали бы с «database is locked» (урок «висел»).
+  await db.runAsync("DELETE FROM dictionary_new");
+  for (let i = 0; i < data.words.length; i += DICT_CHUNK) {
+    const part = data.words.slice(i, i + DICT_CHUNK);
+    await db.withExclusiveTransactionAsync(async (tx) => {
+      const ins = await tx.prepareAsync("INSERT INTO dictionary_new(id, lemma, search, data) VALUES ($id, $lemma, $search, $data)");
+      try {
+        for (const w of part) await ins.executeAsync({ $id: w.id, $lemma: w.lemma, $search: searchText(w), $data: JSON.stringify(w) });
+      } finally {
+        await ins.finalizeAsync();
+      }
+    });
+  }
   await db.withExclusiveTransactionAsync(async (tx) => {
     await tx.runAsync("DELETE FROM dictionary");
-    const ins = await tx.prepareAsync("INSERT INTO dictionary(id, lemma, search, data) VALUES ($id, $lemma, $search, $data)");
-    try {
-      for (const w of data.words) {
-        await ins.executeAsync({ $id: w.id, $lemma: w.lemma, $search: searchText(w), $data: JSON.stringify(w) });
-      }
-    } finally {
-      await ins.finalizeAsync();
-    }
+    await tx.runAsync("INSERT INTO dictionary(id, lemma, search, data) SELECT id, lemma, search, data FROM dictionary_new");
+    await tx.runAsync("DELETE FROM dictionary_new");
     await tx.runAsync("INSERT INTO kv(key, value) VALUES ('dictionary_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
       JSON.stringify(data.version));
     await tx.runAsync("INSERT INTO kv(key, value) VALUES ('search_format', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -98,11 +111,13 @@ export async function syncDictionary(db: SQLiteDatabase): Promise<number | null>
 }
 
 /** Всё сразу: очередь → состояние → курс → словарь. Порядок важен: pull после push видит свои же события. */
-export async function syncAll(db: SQLiteDatabase, appVersion: string): Promise<SyncReport> {
+export async function syncAll(db: SQLiteDatabase, appVersion: string, onStep?: () => Promise<void>): Promise<SyncReport> {
   const { pushed, rejected } = await pushOutbox(db, appVersion);
   const { data: state } = await api<unknown>("/sync/pull");
   if (state) await kvSet(db, "pull_state", state);
   const release = await syncRelease(db);
+  // Курс уже на телефоне — показать его, не дожидаясь словаря (он качается дольше).
+  await onStep?.();
   const dictionaryWords = await syncDictionary(db);
   const report = { pushed, rejected, release, dictionaryWords, at: new Date().toISOString() };
   await kvSet(db, "last_sync", report);

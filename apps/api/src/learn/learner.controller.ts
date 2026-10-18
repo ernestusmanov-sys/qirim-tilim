@@ -66,16 +66,23 @@ export class LearnContentController {
 
   /** Словарный пакет. Версия — в ETag: та же версия у приложения → 304 без тела. */
   @Get("dictionary")
-  async dictionary(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    const pkg = await this.content.dictionaryPackage();
-    const etag = `"${pkg.version}"`;
+  async dictionary(@Req() req: Request, @Res() res: Response) {
+    const body = await this.content.dictionaryBody();
+    const etag = `"${body.version}"`;
     res.setHeader("ETag", etag);
     res.setHeader("Cache-Control", "private, no-cache");
+    res.setHeader("Vary", "Accept-Encoding");
     if (req.headers["if-none-match"] === etag) {
-      res.status(304);
+      res.status(304).end();
       return;
     }
-    return pkg;
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    if (/\bgzip\b/.test(String(req.headers["accept-encoding"] ?? ""))) {
+      res.setHeader("Content-Encoding", "gzip");
+      res.end(body.gzip);
+    } else {
+      res.end(body.json);
+    }
   }
 }
 

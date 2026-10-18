@@ -36,16 +36,25 @@ export default function Onboarding() {
   const [level, setLevel] = useState<string | null>(null);
   const [daily, setDaily] = useState(20);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   async function finish() {
     setBusy(true);
-    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Simferopol";
-    for (const [field, value] of [["goal", goal], ["start_level", level], ["daily_goal_xp", daily], ["time_zone", tz], ["onboarded", true]] as const) {
-      await data.record({ kind: "setting", field, value });
+    setError(null);
+    try {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Simferopol";
+      for (const [field, value] of [["goal", goal], ["start_level", level], ["daily_goal_xp", daily], ["time_zone", tz], ["onboarded", true]] as const) {
+        await data.record({ kind: "setting", field, value });
+      }
+      void data.sync();
+      const first = data.snapshot ? flatten(data.snapshot).find((l) => level !== "A1" || l.level === "A1") : null;
+      // Курс ещё качается — на вкладку «Курс»: урок откроется оттуда, когда курс скачается.
+      router.replace(first ? { pathname: "/lesson/[id]", params: { id: first.id } } : "/course");
+    } catch (e) {
+      setError(`Не удалось сохранить: ${e instanceof Error ? e.message : String(e)}. Попробуйте ещё раз.`);
+    } finally {
+      setBusy(false);
     }
-    void data.sync();
-    const first = data.snapshot ? flatten(data.snapshot).find((l) => level !== "A1" || l.level === "A1") : null;
-    router.replace(first ? { pathname: "/lesson/[id]", params: { id: first.id } } : "/course");
   }
 
   const option = (key: string, label: string, selected: boolean, onPress: () => void, note?: string) => (
@@ -73,6 +82,7 @@ export default function Onboarding() {
         <Title>{cur.title}</Title>
         {cur.body}
         <View style={{ flex: 1 }} />
+        {error && <Body muted>{error}</Body>}
         <Button title={step < steps.length - 1 ? "Дальше" : "К первому уроку"} disabled={!cur.ready} busy={busy}
           onPress={() => (step < steps.length - 1 ? setStep(step + 1) : void finish())} />
         {step > 0 && <Button kind="plain" title="Назад" onPress={() => setStep(step - 1)} />}

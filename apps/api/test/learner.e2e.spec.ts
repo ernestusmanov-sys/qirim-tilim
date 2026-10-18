@@ -184,6 +184,15 @@ describe("контент для приложения", () => {
     expect(again.status).toBe(304);
   });
 
+  it("словарь сжимается gzip, если клиент его принимает; без gzip — обычный JSON", async () => {
+    const gz = await http().get("/learn/dictionary").set(bearer(token)).set("Accept-Encoding", "gzip");
+    expect(gz.headers["content-encoding"]).toBe("gzip");
+    expect(gz.body.words.map((w: { lemma: string }) => w.lemma)).toEqual(["бала"]);
+    const plain = await http().get("/learn/dictionary").set(bearer(token)).set("Accept-Encoding", "identity");
+    expect(plain.headers["content-encoding"]).toBeUndefined();
+    expect(plain.body.version).toBe(gz.body.version);
+  });
+
   it("версия приложения — без входа", async () => {
     process.env.APP_LATEST_VERSION = "0.1.0";
     expect((await http().get("/app/version")).body).toEqual({ latest: "0.1.0", min_supported: null, apk_url: null });

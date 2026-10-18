@@ -137,13 +137,14 @@ async function refresh(): Promise<boolean> {
 }
 
 /** Запрос с входом ученика. Ответ 304 — `null` (у приложения уже эта версия). */
-export async function api<T>(path: string, init: { method?: string; body?: unknown; headers?: Record<string, string> } = {}):
+export async function api<T>(path: string, init: { method?: string; body?: unknown; headers?: Record<string, string>; timeoutMs?: number } = {}):
   Promise<{ data: T | null; headers: Headers }> {
   const go = () => raw(path, {
     method: init.method ?? "GET",
     headers: { ...(init.body !== undefined && { "Content-Type": "application/json" }), ...init.headers,
       ...(access && { Authorization: `Bearer ${access}` }) },
     body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+    timeoutMs: init.timeoutMs,
   });
   if (!access) await refresh();
   let res = await go();

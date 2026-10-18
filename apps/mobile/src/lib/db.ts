@@ -16,11 +16,15 @@ const MIGRATIONS: string[] = [
    CREATE INDEX idx_dictionary_lemma ON dictionary(lemma);
    CREATE TABLE outbox (seq INTEGER PRIMARY KEY AUTOINCREMENT, client_event_id TEXT NOT NULL UNIQUE, kind TEXT NOT NULL,
                         body TEXT NOT NULL, created_at TEXT NOT NULL);`,
+  // Новый словарь пишется сюда порциями и подменяет старый одной короткой транзакцией (sync.ts).
+  `CREATE TABLE dictionary_new (id TEXT PRIMARY KEY NOT NULL, lemma TEXT NOT NULL, search TEXT NOT NULL, data TEXT NOT NULL);`,
 ];
 
 /** Миграции по PRAGMA user_version — в onInit у SQLiteProvider, до первого экрана. */
 export async function migrate(db: SQLiteDatabase) {
   await db.execAsync("PRAGMA journal_mode = WAL");
+  // Запись ждёт, пока другая освободит базу, а не падает сразу с «database is locked».
+  await db.execAsync("PRAGMA busy_timeout = 15000");
   const row = await db.getFirstAsync<{ user_version: number }>("PRAGMA user_version");
   let v = row?.user_version ?? 0;
   while (v < MIGRATIONS.length) {

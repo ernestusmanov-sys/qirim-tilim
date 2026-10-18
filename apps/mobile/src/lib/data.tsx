@@ -69,7 +69,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         setSyncError("Эта версия приложения устарела — обновите его, чтобы синхронизировать занятия. Пока занятия сохраняются на телефоне.");
         return;
       }
-      await syncAll(db, APP_VERSION);
+      await syncAll(db, APP_VERSION, reload);
     } catch (e) {
       setSyncError(e instanceof OfflineError ? "Нет сети — занятия сохраняются на телефоне и уйдут при подключении."
         : e instanceof ApiError ? e.message : "Не удалось синхронизировать");

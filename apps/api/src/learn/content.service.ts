@@ -1,11 +1,14 @@
 import { Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { createHash } from "node:crypto";
+import { gzipSync } from "node:zlib";
 import { DbService } from "../db/db.service";
 
 /** Словарный пакет живёт в памяти столько — после утверждения слово появится у учеников не позже. */
 const DICTIONARY_CACHE_MS = 60_000;
 
 export interface DictionaryPackage { version: string; generated_at: string; words: unknown[] }
+/** Пакет, готовый к отправке: JSON и его gzip (несколько мегабайт → в разы меньше на мобильной сети). */
+export interface DictionaryBody { version: string; json: Buffer; gzip: Buffer }
 
 /**
  * Что приложение ученика скачивает себе (раздел 37 ТЗ: уроки, упражнения, словарь — без сети):
@@ -13,7 +16,7 @@ export interface DictionaryPackage { version: string; generated_at: string; word
  */
 @Injectable()
 export class LearnContentService {
-  private dictionary: { at: number; pkg: DictionaryPackage } | null = null;
+  private dictionary: { at: number; pkg: DictionaryPackage; body: DictionaryBody } | null = null;
 
   constructor(@Inject(DbService) private readonly db: DbService) {}
 
@@ -64,8 +67,15 @@ export class LearnContentService {
        ORDER BY l.lemma_cyrillic, l.homonym_index NULLS FIRST, l.id`);
     const version = createHash("sha256").update(JSON.stringify(words)).digest("hex").slice(0, 16);
     const pkg = { version, generated_at: new Date().toISOString(), words };
-    this.dictionary = { at: Date.now(), pkg };
+    const json = Buffer.from(JSON.stringify(pkg));
+    this.dictionary = { at: Date.now(), pkg, body: { version, json, gzip: gzipSync(json, { level: 6 }) } };
     return pkg;
+  }
+
+  /** Тот же пакет — готовыми байтами (сжатие считается один раз на версию, а не на каждый запрос). */
+  async dictionaryBody(): Promise<DictionaryBody> {
+    await this.dictionaryPackage();
+    return this.dictionary!.body;
   }
 
   /** Тестам — сбросить кеш словаря. */

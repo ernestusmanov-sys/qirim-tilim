@@ -50,7 +50,17 @@ export default function LessonScreen() {
     }
   }, [lesson, snap, status, data]);
 
-  if (!snap || !status) return <SafeAreaView style={{ flex: 1, backgroundColor: t.bg, justifyContent: "center" }}><ActivityIndicator color={t.primary} /></SafeAreaView>;
+  if (!snap || !status) {
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: t.bg, justifyContent: "center", alignItems: "center", padding: 20, gap: 14 }}>
+        <ActivityIndicator color={t.primary} />
+        <Body muted>{data.syncing ? "Скачиваем курс…" : "Курс ещё не скачан. Нужен интернет."}</Body>
+        {!data.syncing && <Button title="Скачать" onPress={data.sync} />}
+        {data.syncError && <Body muted>{data.syncError}</Body>}
+        <Button kind="plain" title="К курсу" onPress={() => router.replace("/course")} />
+      </SafeAreaView>
+    );
+  }
   if (!lesson) {
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: t.bg, padding: 20, gap: 14 }}>
