@@ -19,7 +19,8 @@ async function bootstrap() {
   // credentials: true — для httpOnly-cookie с refresh-токеном (auth.controller.ts). Безопасно только
   // со списком адресов, не с «*»: браузер отправит cookie лишь туда, куда пустит CORS.
   app.enableCors({ origin: (process.env.ADMIN_ORIGIN ?? "http://localhost:3001").split(","), credentials: true });
-  const port = Number(process.env.API_PORT ?? 3000);
+  // PORT задаёт хостинг (Render), API_PORT — локальная разработка.
+  const port = Number(process.env.PORT ?? process.env.API_PORT ?? 3000);
   await app.listen(port);
   console.log(`API: http://localhost:${port}`);
 }
