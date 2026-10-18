@@ -1,7 +1,10 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { PoolClient } from "pg";
 import { Actor } from "../auth/auth.guard";
+import { CourseService } from "../course/course.service";
 import { DbService } from "../db/db.service";
+import { ExercisesService } from "../exercises/exercises.service";
+import { LessonsService } from "../lessons/lessons.service";
 import { TIERS } from "./curriculum.schemas";
 import type { z } from "zod";
 import type { AddIn, CandidatesQuery, PatchIn, WordsQuery } from "./curriculum.schemas";
@@ -18,7 +21,12 @@ const LEXEME = `coalesce(p.lexeme_id, (SELECT l2.id FROM lang.lexemes l2 WHERE l
  */
 @Injectable()
 export class CurriculumService {
-  constructor(@Inject(DbService) private readonly db: DbService) {}
+  constructor(
+    @Inject(DbService) private readonly db: DbService,
+    @Inject(CourseService) private readonly course: CourseService,
+    @Inject(LessonsService) private readonly lessons: LessonsService,
+    @Inject(ExercisesService) private readonly exercises: ExercisesService,
+  ) {}
 
   async summary() {
     const rows = await this.db.query<{ tier: number; total: number; approved: number; removed: number; dict_none: number; dict_imported: number; dict_verified: number; dict_approved: number }>(
@@ -161,6 +169,58 @@ export class CurriculumService {
       await this.audit(c, actor, "curriculum.approve", null, { count: rows.length, lemmas: rows.slice(0, 50).map((r) => r.lemma) });
       return { approved: rows.length, skipped: ids.length - rows.length };
     });
+  }
+
+  /**
+   * Заготовки уроков из утверждённого списка ступени (20-curriculum-plan.md, шаг 4). Берутся слова плана,
+   * утверждённые владельцем, у которых в словаре утверждено и слово, и значение (в урок — только утверждённое,
+   * этап 4), и которых ещё нет ни в одном уроке. По теме плана — урок на 6–8 слов; без темы — по частотности.
+   * Урок — обычный черновик: карточки слов и упражнения из них (как «Упражнения из слов урока»); дальше автор
+   * правит, проверяющий проверяет. Ступени первого выпуска: 1 → A0, 2–3 → A1 (других уровней в курсе пока нет).
+   */
+  async lessonDrafts(tier: number, actor: Actor, size = 8) {
+    const levelCode = tier === 1 ? "A0" : tier <= 3 ? "A1" : null;
+    if (!levelCode) throw new BadRequestException("Заготовки — для ступеней первого выпуска (1–3): уровня для ступени в курсе пока нет");
+    const words = await this.db.query<{ lemma: string; topic: string | null; lexeme_id: string; sense_id: string }>(
+      `SELECT p.lemma, p.topic, l.id AS lexeme_id, s.id AS sense_id
+       FROM content.vocab_plan p
+       JOIN lang.lexemes l ON l.id = ${LEXEME} AND l.review_status = 'approved'
+       JOIN LATERAL (SELECT s.id FROM lang.senses s WHERE s.lexeme_id = l.id AND s.review_status = 'approved'
+                     ORDER BY (s.id = p.sense_id) DESC, s.sense_order LIMIT 1) s ON true
+       WHERE p.tier = $1 AND p.status = 'approved'
+         AND NOT EXISTS (SELECT 1 FROM content.lesson_blocks b WHERE b.block_type = 'word_card' AND b.props->>'lexeme_id' = l.id::text)
+       ORDER BY p.topic NULLS LAST, p.position, p.lemma`, [tier]);
+    const [{ waiting }] = await this.db.query<{ waiting: number }>(
+      `SELECT count(*)::int AS waiting FROM content.vocab_plan p LEFT JOIN lang.lexemes l ON l.id = ${LEXEME}
+       WHERE p.tier = $1 AND p.status = 'approved' AND (l.id IS NULL OR l.review_status <> 'approved')`, [tier]);
+    if (!words.length) return { lessons: 0, words: 0, waiting };
+    const [level] = await this.db.query<{ id: string }>("SELECT id FROM content.levels WHERE code = $1 ORDER BY \"order\" LIMIT 1", [levelCode]);
+    if (!level) throw new NotFoundException(`Уровня ${levelCode} нет в курсе`);
+    const sectionTitle = `Ступень ${tier}`;
+    const [section] = await this.db.query<{ id: string }>("SELECT id FROM content.sections WHERE level_id = $1 AND title = $2 LIMIT 1", [level.id, sectionTitle]);
+    const sectionId = section?.id ?? (await this.course.createSection(level.id, sectionTitle, actor)).id;
+    const topics = new Map((await this.db.query<{ id: string; title: string }>("SELECT id, title FROM content.topics WHERE section_id = $1", [sectionId]))
+      .map((t) => [t.title, t.id]));
+    const groups = new Map<string, typeof words>();
+    for (const w of words) {
+      const g = w.topic ?? `Слова ступени ${tier}`;
+      groups.set(g, [...(groups.get(g) ?? []), w]);
+    }
+    let lessons = 0;
+    for (const [topicTitle, list] of groups) {
+      const topicId = topics.get(topicTitle) ?? (await this.course.createTopic(sectionId, topicTitle, null, actor)).id;
+      topics.set(topicTitle, topicId);
+      for (let i = 0; i < list.length; i += size) {
+        const part = list.slice(i, i + size);
+        const n = Math.floor(i / size) + 1;
+        const title = list.length > size ? `${topicTitle} (${n})` : topicTitle;
+        const lesson = await this.course.createLesson(topicId, title, `Могу узнать и назвать: ${part.map((w) => w.lemma).join(", ")}`, actor);
+        for (const w of part) await this.lessons.addBlock(lesson.id, "word_card", { lexeme_id: w.lexeme_id, sense_id: w.sense_id }, undefined, actor);
+        await this.exercises.fromWords(lesson.id, actor);
+        lessons++;
+      }
+    }
+    return { lessons, words: words.length, waiting };
   }
 
   private async audit(c: PoolClient, actor: Actor, action: string, id: string | null, detail: unknown) {

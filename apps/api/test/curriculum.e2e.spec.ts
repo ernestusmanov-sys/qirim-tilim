@@ -138,4 +138,33 @@ describe("план ступеней", () => {
     const audit = (await one("SELECT count(*)::int AS n FROM ops.admin_audit WHERE target_table = 'content.vocab_plan'")).n;
     expect(audit).toBeGreaterThanOrEqual(6);
   });
+
+  it("заготовки уроков: только утверждённые в плане и в словаре, без повторов; ступень без уровня — 400", async () => {
+    await db.query("BEGIN");
+    await db.query("SELECT set_config('app.actor_type','human',true), set_config('app.actor_id',$1,true)", [ids.owner]);
+    for (const [lemma, ru] of [["эки", "два"], ["учь", "три"]]) {
+      const l = (await one("INSERT INTO lang.lexemes(language, lemma_cyrillic, lexeme_kind, review_status) VALUES ('kt', $1, 'word', 'approved') RETURNING id", [lemma])).id;
+      const s = (await one("INSERT INTO lang.senses(lexeme_id, sense_order, review_status) VALUES ($1, 1, 'approved') RETURNING id", [l])).id;
+      await db.query("INSERT INTO lang.translations(sense_id, language, text, kind, review_status) VALUES ($1, 'ru', $2, 'primary', 'approved')", [s, ru]);
+    }
+    await db.query("COMMIT");
+    const a = (await http().post("/admin/curriculum/words").set(as("author")).send({ lemma: "эки", tier: 1, topic: "Числа" })).body.id;
+    const b = (await http().post("/admin/curriculum/words").set(as("author")).send({ lemma: "учь", tier: 1, topic: "Числа" })).body.id;
+    await http().patch(`/admin/curriculum/words/${ids.planBala}`).set(as("owner")).send({ status: "proposed", tier: 1 });
+    await http().patch(`/admin/curriculum/words/${ids.planBala}`).set(as("owner")).send({ topic: "Числа" });
+    await http().post("/admin/curriculum/approve").set(as("owner")).send({ ids: [a, b, ids.planBala] });
+    const r = await http().post("/admin/curriculum/tiers/1/lesson-drafts").set(as("author"));
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ lessons: 1, words: 3 });
+    const lesson = await one(
+      `SELECT ls.id, ls.title, ls.status, s.title AS section, lv.code FROM content.lessons ls JOIN content.topics t ON t.id = ls.topic_id
+       JOIN content.sections s ON s.id = t.section_id JOIN content.levels lv ON lv.id = s.level_id WHERE t.title = 'Числа' AND s.title = 'Ступень 1'`);
+    expect(lesson).toMatchObject({ title: "Числа", status: "draft", section: "Ступень 1", code: "A0" });
+    const cards = (await one("SELECT count(*)::int AS n FROM content.lesson_blocks WHERE lesson_id = $1 AND block_type = 'word_card'", [lesson.id])).n;
+    const exercises = (await one("SELECT count(*)::int AS n FROM content.exercises WHERE lesson_id = $1", [lesson.id])).n;
+    expect(cards).toBe(3);
+    expect(exercises).toBe(7);          // 3 «выбрать перевод» + 3 «ввести перевод» + «сопоставить»
+    expect((await http().post("/admin/curriculum/tiers/1/lesson-drafts").set(as("author"))).body).toMatchObject({ lessons: 0 });   // слова уже в уроке
+    expect((await http().post("/admin/curriculum/tiers/4/lesson-drafts").set(as("author"))).status).toBe(400);
+  });
 });

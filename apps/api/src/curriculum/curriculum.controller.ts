@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Inject, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Inject, Param, ParseIntPipe, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from "@nestjs/common";
 import type { Request } from "express";
 import { Actor, AuthGuard, Roles } from "../auth/auth.guard";
 import { CONTENT_WRITE, REVIEW_READ } from "../auth/roles";
@@ -42,6 +42,14 @@ export class CurriculumController {
   @Roles(...CONTENT_WRITE)
   patch(@Param("id", ParseUUIDPipe) id: string, @Body() body: unknown, @Req() req: AuthedRequest) {
     return this.curriculum.patch(id, parse(PatchIn, body), req.actor);
+  }
+
+  /** Заготовки уроков ступени из утверждённого списка — черновики для автора. */
+  @Post("tiers/:tier/lesson-drafts")
+  @Roles(...CONTENT_WRITE)
+  @HttpCode(200)
+  lessonDrafts(@Param("tier", ParseIntPipe) tier: number, @Req() req: AuthedRequest) {
+    return this.curriculum.lessonDrafts(tier, req.actor);
   }
 
   @Post("approve")

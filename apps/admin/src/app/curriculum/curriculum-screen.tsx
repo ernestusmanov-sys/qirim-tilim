@@ -79,7 +79,7 @@ function Curriculum({ session }: { session: Session }) {
     setMessage(null);
     try {
       await fn();
-      setMessage({ kind: "ok", text: ok });
+      if (ok) setMessage({ kind: "ok", text: ok });
     } catch (e) {
       setMessage({ kind: "error", text: e instanceof ApiError ? e.message : "Не получилось" });
     } finally {
@@ -140,6 +140,18 @@ function Curriculum({ session }: { session: Session }) {
           {DICT_STATUSES.map((s) => <option key={s.code} value={s.code}>{s.label}</option>)}
         </select>
         {canEdit && <button type="button" className="btn btn-sm" onClick={() => setShowAdd(!showAdd)}>{showAdd ? "Скрыть добавление" : "Добавить слово"}</button>}
+        {canEdit && tier <= 3 && (
+          <button type="button" className="btn btn-sm btn-primary" disabled={busy}
+            title="Черновики уроков из утверждённых слов ступени: карточки и упражнения. Дальше автор правит, проверяющий проверяет."
+            onClick={() => act(async () => {
+              const r = await api.curriculumLessonDrafts(tier);
+              setMessage({ kind: r.lessons ? "ok" : "warn", text: r.lessons
+                ? `Собрано заготовок: ${r.lessons} (слов: ${r.words}) — в «Курсе», раздел «Ступень ${tier}».${r.waiting ? ` Ещё ${r.waiting} утверждённых слов ждут утверждения в словаре.` : ""}`
+                : `Новых заготовок нет: все утверждённые слова уже в уроках.${r.waiting ? ` ${r.waiting} утверждённых в плане слов ещё не утверждены в словаре.` : ""}` });
+            }, "")}>
+            Собрать заготовки уроков
+          </button>
+        )}
       </div>
 
       {showAdd && canEdit && <AddPanel tier={tier} onAdded={(lemma) => { setMessage({ kind: "ok", text: `«${lemma}» — в ступени ${tier}` }); refresh(); }} />}

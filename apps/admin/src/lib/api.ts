@@ -258,6 +258,8 @@ export const api = {
     request<{ id: string; tier: number }>("/admin/curriculum/words", { method: "POST", body: JSON.stringify(body) }),
   curriculumPatch: (id: string, body: { tier?: number; topic?: string | null; sense_id?: string | null; status?: "proposed" | "removed" }) =>
     request<{ id: string; tier: number; status: string }>(`/admin/curriculum/words/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) }),
+  curriculumLessonDrafts: (tier: number) =>
+    request<{ lessons: number; words: number; waiting: number }>(`/admin/curriculum/tiers/${tier}/lesson-drafts`, { method: "POST" }),
   curriculumApprove: (ids: string[]) =>
     request<{ approved: number; skipped: number }>("/admin/curriculum/approve", { method: "POST", body: JSON.stringify({ ids }) }),
   dictBatchApprove: (ids: string[]) =>
