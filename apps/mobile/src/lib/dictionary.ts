@@ -6,9 +6,12 @@
 
 export interface DictWord {
   id: string; lemma: string; homonym_index: number | null; kind: string; pos: string | null; stress: number[] | null; grammar_note: string | null;
-  senses: Array<{ id: string; order: number; labels: string[] | null; government_ru: string | null; translations: Array<{ text: string; kind: string; usage_label: string | null }> }>;
+  senses: Array<{ id: string; order: number; labels: string[] | null; government_ru: string | null; gloss?: string | null;
+    translations: Array<{ text: string; kind: string; usage_label: string | null }> }>;
   variants: Array<{ text: string; kind: string; source: string | null }>;
   sources: string[];
+  /** Статья словаря дословно (КРУ, решение владельца 2026-10-18); в пакетах до 0.2.2 поля нет. */
+  articles?: string[];
 }
 /** Версия формата поисковой строки: поменялась — словарь на телефоне пересобирается. */
 export const SEARCH_FORMAT = 2;

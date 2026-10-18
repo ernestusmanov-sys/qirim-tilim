@@ -58,7 +58,7 @@ export default function Dictionary() {
               {withStress(item.word.lemma, item.word.stress)}{item.word.homonym_index ? <Text style={{ fontSize: 13 }}> {item.word.homonym_index}</Text> : null}
             </Text>
             <Text numberOfLines={2} style={{ fontSize: 15, color: t.muted }}>
-              {item.word.senses.map((s) => shownTranslations(s).map((x) => x.text).join(", ")).filter(Boolean).join("; ")}
+              {item.word.senses.map((s) => shownTranslations(s).map((x) => x.text).join(", ") || s.gloss || "").filter(Boolean).join("; ")}
             </Text>
           </Pressable>
         )} />

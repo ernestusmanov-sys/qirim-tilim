@@ -152,7 +152,7 @@ export class LessonsService {
       `SELECT l.id, l.lemma_cyrillic AS lemma, l.homonym_index, l.review_status, l.lexeme_kind,
               coalesce((SELECT jsonb_agg(jsonb_build_object('id', se.id, 'sense_order', se.sense_order, 'labels', se.labels_raw,
                          'translations', (SELECT coalesce(jsonb_agg(t.text ORDER BY t.kind DESC, t.text), '[]')
-                                          FROM lang.translations t WHERE t.sense_id = se.id)) ORDER BY se.sense_order)
+                                          FROM lang.translations t WHERE t.sense_id = se.id AND t.language = 'ru')) ORDER BY se.sense_order)
                         FROM lang.senses se WHERE se.lexeme_id = l.id), '[]') AS senses,
               (SELECT e.location FROM lang.attestations a JOIN src.source_entries e ON e.id = a.source_entry_id
                WHERE a.lexeme_id = l.id LIMIT 1) AS skeleton_location

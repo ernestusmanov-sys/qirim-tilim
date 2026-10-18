@@ -113,8 +113,8 @@ const login = async (who) => (await call(null, "POST", "/auth/staff/login", { em
   await db.connect();
   const resolve = async (lemma, ru) => (await db.query(
     `SELECT l.id AS lexeme_id, s.id AS sense_id, l.homonym_index,
-            (SELECT string_agg(t2.text, ', ' ORDER BY t2.kind DESC) FROM lang.translations t2 WHERE t2.sense_id = s.id) AS ru
-     FROM lang.lexemes l JOIN lang.senses s ON s.lexeme_id = l.id JOIN lang.translations t ON t.sense_id = s.id
+            (SELECT string_agg(t2.text, ', ' ORDER BY t2.kind DESC) FROM lang.translations t2 WHERE t2.sense_id = s.id AND t2.language = 'ru') AS ru
+     FROM lang.lexemes l JOIN lang.senses s ON s.lexeme_id = l.id JOIN lang.translations t ON t.sense_id = s.id AND t.language = 'ru'
      WHERE l.lemma_cyrillic = $1 AND lower(t.text) = lower($2) AND l.review_status = 'approved' AND s.review_status = 'approved'
      ORDER BY (t.kind = 'primary') DESC, l.homonym_index NULLS FIRST, s.sense_order LIMIT 1`, [lemma, ru])).rows[0] ?? null;
   const report = [];

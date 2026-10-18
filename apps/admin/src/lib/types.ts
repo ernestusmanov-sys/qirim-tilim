@@ -339,6 +339,9 @@ export type RightsStatus = "granted" | "public_domain" | "not_needed" | "unknown
 export interface SourceItem {
   id: string;
   title: string;
+  kind: string;
+  /** Слов из этого источника со статусом «импортировано» — владелец может утвердить импорт целиком (0029). */
+  imported_lexemes: number;
   author: string | null;
   year: number | null;
   publisher: string | null;

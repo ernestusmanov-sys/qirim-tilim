@@ -241,6 +241,9 @@ export const api = {
   sources: () => request<{ items: SourceItem[] }>("/admin/sources"),
   sourceLegal: (id: string, body: SourceLegalInput) =>
     request<{ changed: number }>(`/admin/sources/${encodeURIComponent(id)}/legal`, { method: "PUT", body: JSON.stringify(body) }),
+  sourceApproveImport: (id: string, body: { confirm_title: string; limit?: number }) =>
+    request<{ lexemes: number; senses: number; translations: number; variants: number; relations: number; remaining: number; held: number }>(
+      `/admin/sources/${encodeURIComponent(id)}/approve-import`, { method: "POST", body: JSON.stringify(body) }),
   sourceEntry: (id: string) => request<SourceEntryView>(`/admin/source-entries/${encodeURIComponent(id)}`),
   conflictSummary: () => request<ConflictSummary>("/admin/conflicts/summary"),
   conflictList: (f: { status?: string; rule?: string; lexeme_id?: string; limit?: number; offset?: number }) =>

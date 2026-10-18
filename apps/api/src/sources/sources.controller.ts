@@ -1,9 +1,9 @@
-import { Body, Controller, Get, Inject, Param, ParseUUIDPipe, Put, Req, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Inject, Param, ParseUUIDPipe, Post, Put, Req, UseGuards } from "@nestjs/common";
 import type { Request } from "express";
 import { Actor, AuthGuard, Roles } from "../auth/auth.guard";
 import { REVIEW_READ } from "../auth/roles";
 import { parse } from "../validation";
-import { SourceLegalIn } from "./sources.schemas";
+import { ApproveImportIn, SourceLegalIn } from "./sources.schemas";
 import { SourcesService } from "./sources.service";
 
 type AuthedRequest = Request & { actor: Actor };
@@ -25,6 +25,14 @@ export class SourcesController {
   @Roles("owner")
   legal(@Param("id", ParseUUIDPipe) id: string, @Body() body: unknown, @Req() req: AuthedRequest) {
     return this.sources.updateLegal(id, parse(SourceLegalIn, body), req.actor);
+  }
+
+  /** Утвердить импорт источника владельца целиком (0029; решение владельца 2026-10-18). Только владелец. */
+  @Post("sources/:id/approve-import")
+  @Roles("owner")
+  @HttpCode(200)
+  approveImport(@Param("id", ParseUUIDPipe) id: string, @Body() body: unknown, @Req() req: AuthedRequest) {
+    return this.sources.approveImport(id, parse(ApproveImportIn, body), req.actor);
   }
 
   @Get("source-entries/:id")

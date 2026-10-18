@@ -67,9 +67,22 @@ function Sources({ session }: { session: Session }) {
                     <td>
                       <button type="button" className="btn btn-sm" aria-expanded={open === s.id}
                         onClick={() => setOpen(open === s.id ? null : s.id)}>{open === s.id ? "Закрыть" : "Заполнить"}</button>
+                      {s.kind === "owner_dictionary" && s.imported_lexemes > 0 && (
+                        <button type="button" className="btn btn-sm" aria-expanded={open === `approve:${s.id}`}
+                          onClick={() => setOpen(open === `approve:${s.id}` ? null : `approve:${s.id}`)}>
+                          Утвердить импорт ({formatNumber(s.imported_lexemes)})
+                        </button>
+                      )}
                     </td>
                   )}
                 </tr>
+                {owner && open === `approve:${s.id}` && (
+                  <tr className={styles.formRow}>
+                    <td colSpan={8}>
+                      <ApproveImport s={s} onDone={(msg) => { setOpen(null); setFlash(msg); sources.reload(); }} />
+                    </td>
+                  </tr>
+                )}
                 {owner && open === s.id && (
                   <tr className={styles.formRow}>
                     <td colSpan={8}>
@@ -97,6 +110,50 @@ function filesLine(s: SourceItem) {
   const shown = s.files.slice(0, 3).map((f) =>
     `${f.name}${f.edition_date ? `, ${f.edition_date.slice(0, 10)}` : ""}${f.edition_role ? ` (${EDITION_ROLES[f.edition_role] ?? f.edition_role})` : ""}`);
   return `${shown.join("; ")}${s.files.length > 3 ? `; ещё ${s.files.length - 3}` : ""}`;
+}
+
+/**
+ * Владелец утверждает импорт своего словаря целиком (0029). Подтверждение — на странице (диалоги
+ * браузера здесь не используются); запросы идут частями, пока сервер не ответит remaining = 0.
+ */
+function ApproveImport({ s, onDone }: { s: SourceItem; onDone: (message: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState({ lexemes: 0, senses: 0, translations: 0 });
+
+  async function run() {
+    setBusy(true);
+    setError(null);
+    const total = { lexemes: 0, senses: 0, translations: 0, held: 0 };
+    try {
+      for (;;) {
+        const r = await api.sourceApproveImport(s.id, { confirm_title: s.title });
+        total.lexemes += r.lexemes; total.senses += r.senses; total.translations += r.translations; total.held = r.held;
+        setDone({ ...total });
+        if (r.remaining === 0 || r.lexemes === 0) break;
+      }
+      onDone(`«${s.title}»: утверждено слов — ${formatNumber(total.lexemes)}, значений — ${formatNumber(total.senses)}, ` +
+        `переводов — ${formatNumber(total.translations)}.` + (total.held ? ` Ждут решения по расхождению: ${formatNumber(total.held)}.` : ""));
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Не удалось утвердить");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className={styles.form}>
+      <p className={styles.wide}>
+        Будут утверждены все слова этого источника со статусом «импортировано» — {formatNumber(s.imported_lexemes)} — вместе
+        с их значениями, переводами и вариантами из него же. Слова с открытым расхождением и слова, которые вы сами
+        проверяли, останутся — их решают по одному. Действие записывается в журнал от вашего имени.
+      </p>
+      {error && <p className={`alert alert-error ${styles.wide}`} role="alert">{error}</p>}
+      {busy && <p className={`hint ${styles.wide}`} role="status">Утверждено слов: {formatNumber(done.lexemes)}…</p>}
+      <div className={styles.wide}>
+        <button type="button" className="btn btn-primary" disabled={busy} onClick={run}>Утвердить импорт целиком</button>
+      </div>
+    </div>
+  );
 }
 
 function LegalForm({ s, onSaved }: { s: SourceItem; onSaved: (changed: number) => void }) {

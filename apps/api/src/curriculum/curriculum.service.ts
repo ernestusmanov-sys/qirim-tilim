@@ -186,6 +186,9 @@ export class CurriculumService {
        FROM content.vocab_plan p
        JOIN lang.lexemes l ON l.id = ${LEXEME} AND l.review_status = 'approved'
        JOIN LATERAL (SELECT s.id FROM lang.senses s WHERE s.lexeme_id = l.id AND s.review_status = 'approved'
+                       -- значение-отсылка («см. X», «отриц. от X») без перевода в урок не годится: упражнения проверяют перевод
+                       AND EXISTS (SELECT 1 FROM lang.translations t WHERE t.sense_id = s.id AND t.language = 'ru'
+                                   AND t.review_status = 'approved' AND t.kind IN ('primary', 'accepted'))
                      ORDER BY (s.id = p.sense_id) DESC, s.sense_order LIMIT 1) s ON true
        WHERE p.tier = $1 AND p.status = 'approved'
          AND NOT EXISTS (SELECT 1 FROM content.lesson_blocks b WHERE b.block_type = 'word_card' AND b.props->>'lexeme_id' = l.id::text)

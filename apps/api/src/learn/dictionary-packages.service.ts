@@ -88,14 +88,20 @@ export class DictionaryPackages implements OnModuleInit, OnModuleDestroy {
     const words = await this.db.query(
       `SELECT l.id, l.lemma_cyrillic AS lemma, l.homonym_index, l.lexeme_kind AS kind, l.part_of_speech AS pos,
               l.stress_positions AS stress, l.grammar_note,
-              (SELECT jsonb_agg(jsonb_build_object('id', se.id, 'order', se.sense_order, 'labels', se.labels_raw,
-                        'government_ru', se.government_ru,
+              coalesce((SELECT jsonb_agg(jsonb_build_object('id', se.id, 'order', se.sense_order, 'labels', se.labels_raw,
+                        'government_ru', se.government_ru, 'gloss', se.gloss_ru,
                         'translations', (SELECT coalesce(jsonb_agg(jsonb_build_object('text', t.text, 'kind', t.kind,
                                             'usage_label', t.usage_label) ORDER BY t.kind DESC, t.text), '[]')
                                          FROM lang.translations t WHERE t.sense_id = se.id AND t.review_status = 'approved'
                                            AND t.language = 'ru'))
                         ORDER BY se.sense_order)
-               FROM lang.senses se WHERE se.lexeme_id = l.id AND se.review_status = 'approved') AS senses,
+               FROM lang.senses se WHERE se.lexeme_id = l.id AND se.review_status = 'approved'), '[]') AS senses,
+              -- Статья словаря дословно (КРУ из dictionary.db, решение владельца 2026-10-18) — только из источников,
+              -- которые разрешено распространять (src.sources.redistribution_allowed, решение 5).
+              coalesce((SELECT jsonb_agg(e.body_raw ORDER BY e.ordinal)
+                FROM lang.attestations a JOIN src.source_entries e ON e.id = a.source_entry_id
+                JOIN src.sources s ON s.id = a.source_id
+                WHERE a.lexeme_id = l.id AND s.redistribution_allowed AND e.body_raw IS NOT NULL), '[]') AS articles,
               coalesce((SELECT jsonb_agg(jsonb_build_object('text', v.text, 'kind', v.variant_kind,
                           'source', (SELECT s.title FROM src.sources s WHERE s.id = v.attribution_source_id)) ORDER BY v.text)
                 FROM lang.lexeme_variants v WHERE v.lexeme_id = l.id AND v.review_status = 'approved'), '[]') AS variants,
@@ -105,7 +111,9 @@ export class DictionaryPackages implements OnModuleInit, OnModuleDestroy {
                 ) x JOIN src.sources s ON s.id = x.source_id), '[]') AS sources
        FROM lang.lexemes l
        WHERE l.language = 'kt' AND l.review_status = 'approved'
-         AND EXISTS (SELECT 1 FROM lang.senses se WHERE se.lexeme_id = l.id AND se.review_status = 'approved')
+         AND (EXISTS (SELECT 1 FROM lang.senses se WHERE se.lexeme_id = l.id AND se.review_status = 'approved')
+              OR EXISTS (SELECT 1 FROM lang.attestations a JOIN src.sources s ON s.id = a.source_id
+                         WHERE a.lexeme_id = l.id AND a.source_entry_id IS NOT NULL AND s.redistribution_allowed))
        ORDER BY l.lemma_cyrillic, l.homonym_index NULLS FIRST, l.id`);
     const version = createHash("sha256").update(JSON.stringify(words)).digest("hex").slice(0, 16);
     const json = Buffer.from(JSON.stringify({ version, generated_at: new Date().toISOString(), words }));

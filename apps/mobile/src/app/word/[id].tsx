@@ -56,15 +56,18 @@ export default function WordScreen() {
           const it = item(s.id);
           const level = it?.srs_state?.level ?? 0;
           const studying = it?.studying ?? false;
+          const shown = shownTranslations(s);
           return (
             <Card key={s.id}>
               <Text style={{ fontSize: 17, color: t.text }}>
                 {word.senses.length > 1 ? <Text style={{ fontWeight: "700" }}>{i + 1}. </Text> : null}
-                {shownTranslations(s).map((x) => x.text).join(", ")}
+                {shown.length ? shown.map((x) => x.text).join(", ") : s.gloss}
               </Text>
               {!!s.labels?.length && <Body muted>{s.labels.join(", ")}</Body>}
               {!!s.government_ru && <Body muted>{s.government_ru}</Body>}
-              {studying || it ? (
+              {!!shown.length && !!s.gloss && <Body muted>{s.gloss}</Body>}
+              {/* Без перевода учить нечего: упражнения проверяют перевод (отсылки «см.», «отриц. от»). */}
+              {!shown.length ? null : studying || it ? (
                 <View style={{ gap: 6 }}>
                   <View style={{ flexDirection: "row", gap: 3 }} accessibilityLabel={`Усвоено на ${level} из 5`}>
                     {[1, 2, 3, 4, 5].map((n) => <View key={n} style={{ flex: 1, height: 6, borderRadius: 3, backgroundColor: n <= level ? t.primary : t.border }} />)}
@@ -72,8 +75,10 @@ export default function WordScreen() {
                   <Body muted>{studying ? `Учу · усвоено ${level} из 5` : `Не в изучении · усвоено ${level} из 5`}</Body>
                 </View>
               ) : null}
-              <Button kind={studying ? "plain" : "primary"} title={studying ? "Убрать из изучения" : "Учить"}
-                onPress={() => void data.record({ kind: "study", sense_id: s.id, action: studying ? "remove" : "add" })} />
+              {(!!shown.length || studying) && (
+                <Button kind={studying ? "plain" : "primary"} title={studying ? "Убрать из изучения" : "Учить"}
+                  onPress={() => void data.record({ kind: "study", sense_id: s.id, action: studying ? "remove" : "add" })} />
+              )}
             </Card>
           );
         })}
@@ -82,6 +87,12 @@ export default function WordScreen() {
           <Card>
             <Text style={{ fontWeight: "700", color: t.text }}>Варианты</Text>
             {word.variants.map((v, i) => <Body key={i}>{v.text}{v.source ? <Text style={{ color: t.muted }}>  ({v.source})</Text> : null}</Body>)}
+          </Card>
+        )}
+        {!!word.articles?.length && (
+          <Card>
+            <Text style={{ fontWeight: "700", color: t.text }}>Статья словаря</Text>
+            {word.articles.map((a, i) => <Body key={i}>{a}</Body>)}
           </Card>
         )}
         {!!word.sources.length && <Text style={{ fontSize: 13, color: t.muted }}>Источник: {word.sources.join("; ")}</Text>}

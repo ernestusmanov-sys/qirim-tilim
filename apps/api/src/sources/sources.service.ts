@@ -1,7 +1,7 @@
-import { ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { Actor } from "../auth/auth.guard";
 import { DbService } from "../db/db.service";
-import { SourceLegalInput } from "./sources.schemas";
+import { ApproveImportInput, SourceLegalInput } from "./sources.schemas";
 
 /** Соседние записи вокруг исходной — для контекста (статья могла разорваться при вёрстке). */
 const NEIGHBOURS = 5;
@@ -18,7 +18,9 @@ export class SourcesService {
               s.license_note, s.redistribution_allowed, s.notes, s.created_at, s.legal_updated_at, u.display_name AS legal_updated_by,
               (SELECT count(*)::int FROM src.source_entries e JOIN src.import_batches b ON b.id = e.import_batch_id
                  JOIN src.source_files f ON f.id = b.source_file_id WHERE f.source_id = s.id) AS entries,
-              (SELECT count(*)::int FROM lang.attestations a WHERE a.source_id = s.id) AS attestations,
+              (SELECT count(*)::int FROM lang.attestations a WHERE a.source_id = s.id) AS attestations, s.kind,
+              (SELECT count(DISTINCT x.id)::int FROM lang.attestations a JOIN lang.lexemes x ON x.id = a.lexeme_id
+                 WHERE a.source_id = s.id AND x.review_status = 'imported') AS imported_lexemes,
               coalesce((SELECT jsonb_agg(jsonb_build_object('id', f.id, 'name', f.original_name, 'edition_date', f.edition_date,
                           'edition_role', f.edition_role, 'covers', f.covers, 'format', f.format, 'uploaded_at', f.uploaded_at)
                         ORDER BY f.edition_date DESC NULLS LAST, f.original_name)
@@ -56,6 +58,72 @@ export class SourcesService {
         `INSERT INTO ops.admin_audit(actor_id, action, target_table, target_id, detail) VALUES ($1, 'source.legal', 'src.sources', $2, $3)`,
         [actor.id, id, JSON.stringify(after)]);
       return { changed: Object.keys(after).length };
+    });
+  }
+
+  /**
+   * Владелец утверждает импорт своего словаря целиком (0029; решение владельца 2026-10-18 о КРУ из
+   * dictionary.db). Утверждаются слова со статусом «импортировано», пришедшие из этого источника,
+   * их значения, переводы и варианты из него же, отсылки между уже утверждёнными словами. Не трогаются:
+   * слова с открытым расхождением (решаются по одному), слова, которые владелец сам проверял (четыре
+   * глаза, 0011), значения из других источников. Барьер в БД пропускает только владельца.
+   * За один запрос — limit слов; админка повторяет, пока remaining > 0.
+   */
+  async approveImport(id: string, input: ApproveImportInput, actor: Actor) {
+    if (actor.role !== "owner") throw new ForbiddenException("Утверждает только владелец");
+    return this.db.tx(actor.id, async (c) => {
+      const { rows: [s] } = await c.query<{ title: string; kind: string }>("SELECT title, kind FROM src.sources WHERE id = $1", [id]);
+      if (!s) throw new NotFoundException("Источник не найден");
+      if (s.kind !== "owner_dictionary") throw new BadRequestException("Целиком утверждается только словарь владельца");
+      if (input.confirm_title !== s.title) throw new BadRequestException("Заглавие источника не совпало — подтвердите заново");
+      const eligible = `
+        SELECT DISTINCT x.id FROM lang.attestations a JOIN lang.lexemes x ON x.id = a.lexeme_id
+        WHERE a.source_id = $1 AND x.review_status = 'imported'
+          AND NOT EXISTS (SELECT 1 FROM lang.conflicts k WHERE k.lexeme_id = x.id AND k.status = 'open')
+          AND NOT EXISTS (SELECT 1 FROM lang.review_actions ra WHERE ra.lexeme_id = x.id AND ra.action = 'verify' AND ra.actor_id = $2)`;
+      const ids = (await c.query<{ id: string }>(`${eligible} LIMIT $3`, [id, actor.id, input.limit])).rows.map((r) => r.id);
+      const senses = (await c.query<{ id: string }>(
+        `UPDATE lang.senses se SET review_status = 'approved'
+         WHERE se.lexeme_id = ANY($2::uuid[]) AND se.review_status = 'imported'
+           AND EXISTS (SELECT 1 FROM lang.attestations a WHERE a.sense_id = se.id AND a.source_id = $1)
+         RETURNING se.id`, [id, ids])).rows.map((r) => r.id);
+      const translations = (await c.query(
+        "UPDATE lang.translations SET review_status = 'approved' WHERE sense_id = ANY($1::uuid[]) AND review_status = 'imported'",
+        [senses])).rowCount ?? 0;
+      const variants = (await c.query(
+        `UPDATE lang.lexeme_variants v SET review_status = 'approved'
+         WHERE v.lexeme_id = ANY($2::uuid[]) AND v.review_status = 'imported'
+           AND EXISTS (SELECT 1 FROM lang.attestations a WHERE a.variant_id = v.id AND a.source_id = $1)`, [id, ids])).rowCount ?? 0;
+      const lexemes = (await c.query(
+        "UPDATE lang.lexemes SET review_status = 'approved', updated_at = now() WHERE id = ANY($1::uuid[]) AND review_status = 'imported'",
+        [ids])).rowCount ?? 0;
+      // Отсылка утверждается, когда утверждены оба слова (второе могло прийти в одном из следующих запросов).
+      const relations = (await c.query(
+        `UPDATE lang.lexeme_relations r SET review_status = 'approved'
+         FROM lang.lexemes f, lang.lexemes t
+         WHERE r.review_status = 'imported' AND f.id = r.from_lexeme_id AND t.id = r.to_lexeme_id
+           AND f.review_status = 'approved' AND t.review_status = 'approved'
+           AND (r.from_lexeme_id = ANY($2::uuid[]) OR r.to_lexeme_id = ANY($2::uuid[]))
+           AND EXISTS (SELECT 1 FROM lang.attestations a WHERE a.lexeme_id = r.from_lexeme_id AND a.source_id = $1)`,
+        [id, ids])).rowCount ?? 0;
+      const note = `Утверждено владельцем целиком: источник «${s.title}» (решение владельца 2026-10-18).`;
+      await c.query(
+        `INSERT INTO lang.review_actions(lexeme_id, action, note, in_batch, actor_id)
+         SELECT unnest($1::uuid[]), 'approve', $2, true, $3`, [ids, note, actor.id]);
+      const { rows: [left] } = await c.query<{ n: number }>(`SELECT count(*)::int AS n FROM (${eligible}) q`, [id, actor.id]);
+      if (left.n === 0) {
+        await c.query(
+          `UPDATE src.import_batches b SET status = 'confirmed', confirmed_by = $2, confirmed_at = now()
+           FROM src.source_files f WHERE f.id = b.source_file_id AND f.source_id = $1 AND b.status = 'preview_ready'`, [id, actor.id]);
+      }
+      const { rows: [held] } = await c.query<{ n: number }>(
+        `SELECT count(DISTINCT x.id)::int AS n FROM lang.attestations a JOIN lang.lexemes x ON x.id = a.lexeme_id
+         WHERE a.source_id = $1 AND x.review_status = 'imported'`, [id]);
+      const result = { lexemes, senses: senses.length, translations, variants, relations, remaining: left.n, held: held.n - left.n };
+      await c.query(
+        `INSERT INTO ops.admin_audit(actor_id, action, target_table, target_id, detail) VALUES ($1, 'source.approve_import', 'src.sources', $2, $3)`,
+        [actor.id, id, JSON.stringify(result)]);
+      return result;
     });
   }
 

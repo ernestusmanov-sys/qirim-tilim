@@ -100,7 +100,7 @@ export class ReleasesService {
               coalesce((SELECT jsonb_agg(jsonb_build_object('id', se.id, 'order', se.sense_order, 'labels', se.labels_raw,
                  'translations', (SELECT coalesce(jsonb_agg(jsonb_build_object('text', t.text, 'kind', t.kind, 'usage_label', t.usage_label)
                                   ORDER BY t.kind DESC, t.text), '[]') FROM lang.translations t
-                                  WHERE t.sense_id = se.id AND t.review_status = 'approved'))
+                                  WHERE t.sense_id = se.id AND t.review_status = 'approved' AND t.language = 'ru'))
                  ORDER BY se.sense_order) FROM lang.senses se WHERE se.lexeme_id = l.id AND se.review_status = 'approved'), '[]') AS senses
        FROM lang.lexemes l WHERE l.id = ANY($1::uuid[])`, [lexIds])).map((w) => [w.id, w]));
     const topicIds = [...new Set(blocks.filter((b) => b.block_type === "rule" && b.props.grammar_topic_id).map((b) => String(b.props.grammar_topic_id)))];

@@ -104,3 +104,76 @@ describe("режим «Источник»", () => {
     expect((await http().get("/admin/source-entries/00000000-0000-0000-0000-000000000000").set(as("author"))).status).toBe(404);
   });
 });
+
+describe("утвердить импорт источника целиком (0029)", () => {
+  const ids: Record<string, string> = {};
+  const status = async (table: string, id: string) => (await one(`SELECT review_status FROM ${table} WHERE id = $1`, [id])).review_status;
+
+  beforeAll(async () => {
+    ids.src = (await one(`INSERT INTO src.sources(title, kind, direction, content_type)
+      VALUES ('КРУ тест', 'owner_dictionary', 'multilingual', 'general_dictionary') RETURNING id`)).id;
+    const f = (await one(`INSERT INTO src.source_files(source_id, storage_key, sha256, format, original_name, edition_role)
+      VALUES ($1, 'kru.db', 'kru', 'sqlite', 'dictionary.db', 'primary') RETURNING id`, [ids.src])).id;
+    ids.batch = (await one("INSERT INTO src.import_batches(source_file_id, status) VALUES ($1, 'preview_ready') RETURNING id", [f])).id;
+    const entry = async (head: string) => (await one(`INSERT INTO src.source_entries(import_batch_id, ordinal, headword_raw, body_raw,
+      headword_spans, body_spans, parse_status) VALUES ($1, 1, $2, $2, '[]', '[]', 'auto_parsed') RETURNING id`, [ids.batch, head])).id;
+    const word = async (lemma: string) => {
+      const se = await entry(lemma);
+      const id = (await one("INSERT INTO lang.lexemes(language, lemma_cyrillic, review_status) VALUES ('kt', $1, 'imported') RETURNING id", [lemma])).id;
+      const sense = (await one("INSERT INTO lang.senses(lexeme_id, sense_order, review_status) VALUES ($1, 1, 'imported') RETURNING id", [id])).id;
+      await db.query(`INSERT INTO lang.attestations(source_id, source_entry_id, lexeme_id) VALUES ($1, $2, $3)`, [ids.src, se, id]);
+      await db.query(`INSERT INTO lang.attestations(source_id, source_entry_id, sense_id) VALUES ($1, $2, $3)`, [ids.src, se, sense]);
+      await db.query("INSERT INTO lang.translations(sense_id, language, text, kind, review_status) VALUES ($1, 'ru', $2, 'primary', 'imported')", [sense, `${lemma}-ru`]);
+      return { id, sense, se };
+    };
+    const ev = await word("эв");
+    Object.assign(ids, { ev: ev.id, evSense: ev.sense });
+    ids.evVariant = (await one("INSERT INTO lang.lexeme_variants(lexeme_id, text, variant_kind, review_status) VALUES ($1, 'уй', 'dialect', 'imported') RETURNING id", [ev.id])).id;
+    await db.query("INSERT INTO lang.attestations(source_id, source_entry_id, variant_id) VALUES ($1, $2, $3)", [ids.src, ev.se, ids.evVariant]);
+    ids.ui = (await word("уй")).id;
+    await db.query("INSERT INTO lang.lexeme_relations(from_lexeme_id, to_lexeme_id, relation, review_status) VALUES ($1, $2, 'see', 'imported')", [ids.ui, ids.ev]);
+    ids.disputed = (await word("бала")).id;
+    await db.query("INSERT INTO lang.conflicts(lexeme_id, description) VALUES ($1, 'две статьи')", [ids.disputed]);
+    // Значение того же слова из другого источника — не утверждается вместе с этим.
+    ids.foreignSense = (await one("INSERT INTO lang.senses(lexeme_id, sense_order, review_status) VALUES ($1, 2, 'imported') RETURNING id", [ids.ev])).id;
+  });
+
+  it("не владелец — 403; не то заглавие — 400; не словарь владельца — 400", async () => {
+    for (const who of ["reviewer", "editor"]) {
+      expect((await http().post(`/admin/sources/${ids.src}/approve-import`).set(as(who)).send({ confirm_title: "КРУ тест" })).status).toBe(403);
+    }
+    expect((await http().post(`/admin/sources/${ids.src}/approve-import`).set(as("owner")).send({ confirm_title: "КРУ" })).status).toBe(400);
+    await db.query("UPDATE src.sources SET kind = 'secondary_db' WHERE id = $1", [ids.src]);
+    expect((await http().post(`/admin/sources/${ids.src}/approve-import`).set(as("owner")).send({ confirm_title: "КРУ тест" })).status).toBe(400);
+    await db.query("UPDATE src.sources SET kind = 'owner_dictionary' WHERE id = $1", [ids.src]);
+    expect(await status("lang.lexemes", ids.ev)).toBe("imported");
+  });
+
+  it("список показывает, сколько слов ждут утверждения", async () => {
+    const res = await http().get("/admin/sources").set(as("owner"));
+    expect(res.body.items.find((s: { id: string }) => s.id === ids.src)).toMatchObject({ kind: "owner_dictionary", imported_lexemes: 3 });
+  });
+
+  it("владелец утверждает частями; расхождение и чужое значение остаются; отсылка — когда утверждены оба слова", async () => {
+    const first = await http().post(`/admin/sources/${ids.src}/approve-import`).set(as("owner")).send({ confirm_title: "КРУ тест", limit: 1 });
+    expect(first.status).toBe(200);
+    expect(first.body).toMatchObject({ lexemes: 1, remaining: 1, held: 1 });
+    const rest = await http().post(`/admin/sources/${ids.src}/approve-import`).set(as("owner")).send({ confirm_title: "КРУ тест" });
+    expect(rest.body).toMatchObject({ lexemes: 1, remaining: 0, held: 1, relations: 1 });
+    for (const id of [ids.ev, ids.ui]) expect(await status("lang.lexemes", id)).toBe("approved");
+    expect(await status("lang.senses", ids.evSense)).toBe("approved");
+    expect(await status("lang.lexeme_variants", ids.evVariant)).toBe("approved");
+    expect(await status("lang.senses", ids.foreignSense)).toBe("imported");
+    expect(await status("lang.lexemes", ids.disputed)).toBe("imported");
+    expect((await one("SELECT review_status FROM lang.lexeme_relations WHERE from_lexeme_id = $1", [ids.ui])).review_status).toBe("approved");
+    expect((await one("SELECT count(*)::int AS n FROM lang.translations t JOIN lang.senses s ON s.id = t.sense_id WHERE s.lexeme_id = ANY($1::uuid[]) AND t.review_status = 'approved'",
+      [[ids.ev, ids.ui]])).n).toBe(2);
+    const log = await one("SELECT count(*)::int AS n, min(note) AS note FROM lang.review_actions WHERE action = 'approve' AND in_batch AND lexeme_id = ANY($1::uuid[])", [[ids.ev, ids.ui]]);
+    expect(log.n).toBe(2);
+    expect(log.note).toContain("КРУ тест");
+    expect((await one("SELECT status FROM src.import_batches WHERE id = $1", [ids.batch])).status).toBe("confirmed");
+    expect((await one("SELECT count(*)::int AS n FROM ops.admin_audit WHERE action = 'source.approve_import'")).n).toBe(2);
+    const again = await http().post(`/admin/sources/${ids.src}/approve-import`).set(as("owner")).send({ confirm_title: "КРУ тест" });
+    expect(again.body).toMatchObject({ lexemes: 0, remaining: 0 });
+  });
+});

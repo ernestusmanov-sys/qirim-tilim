@@ -17,3 +17,13 @@ export const SourceLegalIn = z.object({
 });
 
 export type SourceLegalInput = z.infer<typeof SourceLegalIn>;
+
+/**
+ * Утвердить импорт источника целиком (0029) — только владелец, частями: админка повторяет запрос,
+ * пока remaining > 0. confirm — защита от случайного запроса: заглавие источника, как в списке.
+ */
+export const ApproveImportIn = z.object({
+  confirm_title: z.string().trim().min(1).max(500),
+  limit: z.number().int().min(1).max(5000).default(2000),
+});
+export type ApproveImportInput = z.infer<typeof ApproveImportIn>;
