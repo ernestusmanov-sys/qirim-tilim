@@ -1,0 +1,106 @@
+// Сверка dictionary.db (Lügat, редакция владельца) с разобранными словарями владельца в базе проекта.
+//
+//   PG_MODULE=apps/api/node_modules/pg node tools/lugat/compare.js <db-url> "D:/новая темка/dictionary.db" <out-dir>
+//
+// Только читает обе базы. Пишет в <out-dir>:
+//   kru-compare.json — пакет для вкладки «Сверка с Qırım Tilim» в Lügat: статьи, которых нет в dictionary.db
+//                      (добавить), есть только там, и общие с разным текстом;
+//   kru-compare.md   — сводка по буквам.
+// Сравниваются: крымскотатарско-русская часть (words.entry_lang = 'ct') ↔ КРУ (основная редакция, «в печать
+// от Эрнеса» 2017); русско-крымскотатарская (entry_lang = 'ru') ↔ Русско-крымскотатарский словарь.
+// Текст статей не правится: в пакет идёт текст источника как есть.
+const { Client } = require(process.env.PG_MODULE);
+const { DatabaseSync } = require("node:sqlite");
+const fs = require("fs");
+const path = require("path");
+const [, , URL, SQLITE, OUT] = process.argv;
+
+const PAIRS = [
+  { part: "ct", title: "Крымскотатарско-русско-украинский словарь", lugat: "SELECT id, crimean_tatar AS head, russian AS body FROM words WHERE entry_lang = 'ct'" },
+  // В рус.→крт. статьях Lügat заглавие лежит в `russian`, текст — в `crimean_tatar` (10-phase0-findings.md, раздел 6).
+  { part: "ru", title: "Русско-крымскотатарский словарь", lugat: "SELECT id, russian AS head, crimean_tatar AS body FROM words WHERE entry_lang = 'ru'" },
+];
+
+/** Ключ заглавия: нижний регистр, без ударения, номера омонима, грамматики и транскрипции; первая форма. */
+function headKey(h) {
+  let s = (h || "").normalize("NFD").replace(/\u0301/g, "").normalize("NFC").replace(/[\u00a0\u00ad]/g, " ");
+  // В заглавиях из DOCX остаются номер первого значения («аба1 1.») и начало скобки («абдестли (»).
+  s = s.replace(/\[[^\]]*\]/g, " ").replace(/\s*\(.*$/, "").replace(/\s+\d+\.\s*$/, "").split(",")[0];
+  s = s.replace(/\s+(I{1,3}|IV)\s*$/, "");   // омоним в Lügat римской цифрой: «забор II»
+  // «бесчувствен/ый» (основа через косую черту, рус.-крт. К–Я) = «бесчувственный» в Lügat.
+  s = s.replace(/\//g, "").replace(/\d+\s*$/, "").replace(/\s+/g, " ").trim().toLowerCase();
+  return s;
+}
+const ROMAN = { I: "1", II: "2", III: "3", IV: "4" };
+const homonym = (h) => {
+  const s = (h || "").replace(/\s*\(.*$/, "").replace(/\s+\d+\.\s*$/, "").trim();
+  const r = /\s(I{1,3}|IV)$/.exec(s);
+  return r ? ROMAN[r[1]] : (/^[^\d\[]*?(\d)(?:\s|\[|$)/.exec(s) || [])[1] || "";
+};
+/**
+ * Заглавие и текст в виде, как в Lügat: номер первого значения из заглавия — в начало текста
+ * («аба1 1.» → «аба1» + «1. …»), начало скобки — тоже («абдестли (» → «абдестли» + «(то же: …»).
+ * Сами слова не меняются.
+ */
+function forLugat(head, body) {
+  let h = (head || "").replace(/[ ]/g, " ").trim(), b = (body || "").trim();
+  const paren = /\s*\($/.exec(h);
+  if (paren) { h = h.slice(0, paren.index).trim(); b = `(${b}`; }
+  const num = /\s+(\d+\.)$/.exec(h);
+  if (num) { h = h.slice(0, num.index).trim(); b = `${num[1]} ${b}`; }
+  return { lugat_head: h, lugat_body: b };
+}
+const bodyKey = (b) => (b || "").normalize("NFD").replace(/\u0301/g, "").normalize("NFC").replace(/[\u00a0\u00ad]/g, " ").replace(/\s+/g, " ").trim();
+
+(async () => {
+  fs.mkdirSync(OUT, { recursive: true });
+  const lite = new DatabaseSync(SQLITE, { readOnly: true });
+  const c = new Client({ connectionString: URL, ssl: /localhost/.test(URL) ? false : { rejectUnauthorized: true } });
+  await c.connect();
+  const pkg = { generated_at: new Date().toISOString(), lugat_file: SQLITE, parts: {} };
+  const md = [`# Сверка dictionary.db с базой Qırım Tilim\n\n${new Date().toISOString().slice(0, 10)}. Только чтение обеих баз.\n`];
+  try {
+    for (const p of PAIRS) {
+      const { rows } = await c.query(
+        `SELECT e.id, e.headword_raw AS head, e.body_raw AS body, e.location, f.original_name AS file, f.covers
+         FROM src.source_entries e JOIN src.import_batches b ON b.id = e.import_batch_id
+         JOIN src.source_files f ON f.id = b.source_file_id JOIN src.sources s ON s.id = f.source_id
+         WHERE s.title = $1 AND f.edition_role = 'primary' AND e.entry_kind = 'dictionary_entry'
+           AND e.parse_status <> 'duplicate' AND e.headword_raw IS NOT NULL
+         ORDER BY f.original_name, e.ordinal`, [p.title]);
+      const lugat = lite.prepare(p.lugat).all();
+      const key = (h) => `${headKey(h)}|${homonym(h)}`;
+      const byL = new Map();
+      for (const w of lugat) byL.set(key(w.head), (byL.get(key(w.head)) || []).concat(w));
+      const byP = new Map();
+      for (const e of rows) byP.set(key(e.head), (byP.get(key(e.head)) || []).concat(e));
+      // Без номера омонима — запасной ключ: «эв» в одном и «эв1» в другом.
+      const loose = (m) => { const x = new Map(); for (const [k, v] of m) { const h = k.split("|")[0]; x.set(h, (x.get(h) || []).concat(v)); } return x; };
+      const looseL = loose(byL), looseP = loose(byP);
+
+      const missing = [], onlyLugat = [], differ = [];
+      const letters = {};
+      const bump = (h, f) => { const l = (headKey(h)[0] || "?").toUpperCase(); (letters[l] ??= { missing: 0, only_lugat: 0, differ: 0, same: 0 })[f]++; };
+      for (const [k, es] of byP) {
+        const ls = byL.get(k) || looseL.get(k.split("|")[0]);
+        if (!ls) { for (const e of es) { missing.push({ head: e.head, body: e.body, ...forLugat(e.head, e.body), file: e.file, location: e.location, source_entry_id: e.id }); bump(e.head, "missing"); } continue; }
+        const lb = new Set(ls.map((w) => bodyKey(w.body)));
+        for (const e of es) {
+          if (lb.has(bodyKey(e.body))) bump(e.head, "same");
+          else { differ.push({ head: e.head, body: e.body, file: e.file, location: e.location, lugat: ls.map((w) => ({ id: w.id, head: w.head, body: w.body })) }); bump(e.head, "differ"); }
+        }
+      }
+      for (const [k, ws] of byL) if (!byP.has(k) && !looseP.has(k.split("|")[0])) for (const w of ws) { onlyLugat.push({ id: w.id, head: w.head, body: w.body }); bump(w.head, "only_lugat"); }
+      pkg.parts[p.part] = { source: p.title, project_entries: rows.length, lugat_entries: lugat.length, missing, only_lugat: onlyLugat, differ };
+      md.push(`## ${p.part === "ct" ? "Крымскотатарско-русская часть" : "Русско-крымскотатарская часть"} ↔ «${p.title}»\n`,
+        `В проекте ${rows.length}, в dictionary.db ${lugat.length}. Нет в dictionary.db: **${missing.length}**; есть только в dictionary.db: ${onlyLugat.length}; ` +
+        `заглавие общее, текст разный: ${differ.length}.\n`, "| Буква | нет в dictionary.db | только в dictionary.db | текст разный | совпало |", "|---|---:|---:|---:|---:|",
+        ...Object.entries(letters).sort(([a], [b]) => a.localeCompare(b, "ru")).map(([l, v]) => `| ${l} | ${v.missing} | ${v.only_lugat} | ${v.differ} | ${v.same} |`), "");
+      console.log(`${p.part}: проект ${rows.length}, Lügat ${lugat.length}; нет в Lügat ${missing.length}, только в Lügat ${onlyLugat.length}, разный текст ${differ.length}`);
+    }
+  } finally {
+    await c.end();
+  }
+  fs.writeFileSync(path.join(OUT, "kru-compare.json"), JSON.stringify(pkg));
+  fs.writeFileSync(path.join(OUT, "kru-compare.md"), md.join("\n"));
+})().catch((e) => { console.error("ОШИБКА:", e.message); process.exitCode = 1; });

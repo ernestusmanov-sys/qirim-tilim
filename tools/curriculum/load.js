@@ -11,7 +11,11 @@ const fs = require("fs");
 const [, , URL, FREQ, FIRST100, FLAG] = process.argv;
 const TIERS = [100, 300, 600, 1000, 2000, 5000];
 // Русские служебные слова и обрывки, просочившиеся из пояснений, — в план не предлагаются (в частотности остаются).
-const NOT_KT = new Set(["и", "на", "н", "э", "г", "р", "у", "за", "до", "по", "из", "с", "в", "к", "им", "ре", "ом", "прим", "зан", "мест"]);
+const NOT_KT = new Set(["и", "на", "н", "э", "г", "р", "у", "за", "до", "по", "из", "с", "в", "к", "им", "ре", "ом", "прим", "зан", "мест", "книжн"]);
+// Окончания множественного числа, падежей и принадлежности — чтобы узнать словоформу (длинные — первыми).
+const SUFFIXES = ["ларымыз", "леримиз", "ларынъ", "леринъ", "ларны", "лерни", "ларда", "лерде", "лардан", "лерден", "ларгъа", "лерге",
+  "лары", "лери", "лар", "лер", "нынъ", "нинъ", "нен", "ынен", "инен", "дан", "ден", "тан", "тен", "ында", "инде", "ына", "ине",
+  "гъа", "ге", "къа", "ке", "да", "де", "та", "те", "ны", "ни", "сы", "си", "ы", "и", "у", "ю"];
 
 (async () => {
   const rows = JSON.parse(fs.readFileSync(FREQ, "utf8"));
@@ -46,11 +50,14 @@ const NOT_KT = new Set(["и", "на", "н", "э", "г", "р", "у", "за", "д�
         const [topic, words] = line.split("|");
         for (const w of words.trim().split(/\s+/)) if (!taken.has(w)) { taken.add(w); plan.push({ tier: 1, lemma: w, topic, origin: "topic" }); }
       }
-      // Ступени 2–6 — по частотности.
+      // Ступени 2–6 — по частотности. Словоформа («балалар», «ерде»), у которой в словаре есть начальная
+      // форма, а сама она не заглавное слово, в план не идёт: начальная форма попадёт своей частотностью.
+      const dict = new Set((await c.query("SELECT DISTINCT lower(lemma_cyrillic) AS l FROM lang.lexemes WHERE language = 'kt'")).rows.map((r) => r.l));
+      const isForm = (w) => !dict.has(w) && SUFFIXES.some((s) => w.length - s.length >= 2 && w.endsWith(s) && dict.has(w.slice(0, -s.length)));
       let tier = 2;
       for (const r of rows) {
         if (tier > TIERS.length) break;
-        if (taken.has(r.lemma) || NOT_KT.has(r.lemma) || (r.lemma.length < 2 && r.lemma !== "о")) continue;
+        if (taken.has(r.lemma) || NOT_KT.has(r.lemma) || (r.lemma.length < 2 && r.lemma !== "о") || (dict.size && isForm(r.lemma))) continue;
         if (taken.size >= TIERS[tier - 1]) { tier++; if (tier > TIERS.length) break; }
         taken.add(r.lemma);
         plan.push({ tier, lemma: r.lemma, topic: null, origin: "frequency" });
