@@ -7,6 +7,7 @@ import { rateLimit } from "../auth/rate-limit";
 import { DbService } from "../db/db.service";
 import { parse } from "../validation";
 import { LearnContentService } from "./content.service";
+import { DictionaryPackages } from "./dictionary-packages.service";
 import { PushBody, SyncEvent } from "./sync.schemas";
 import { SyncService } from "./sync.service";
 
@@ -52,7 +53,10 @@ export class MeController {
 @Controller("learn")
 @UseGuards(LearnerGuard)
 export class LearnContentController {
-  constructor(@Inject(LearnContentService) private readonly content: LearnContentService) {}
+  constructor(
+    @Inject(LearnContentService) private readonly content: LearnContentService,
+    @Inject(DictionaryPackages) private readonly packages: DictionaryPackages,
+  ) {}
 
   @Get("course")
   course() {
@@ -64,10 +68,10 @@ export class LearnContentController {
     return this.content.release(version);
   }
 
-  /** Словарный пакет. Версия — в ETag: та же версия у приложения → 304 без тела. */
+  /** Словарный пакет — уже собранный (0025). Версия — в ETag: та же версия у приложения → 304 без тела. */
   @Get("dictionary")
   async dictionary(@Req() req: Request, @Res() res: Response) {
-    const body = await this.content.dictionaryBody();
+    const body = await this.packages.current();
     const etag = `"${body.version}"`;
     res.setHeader("ETag", etag);
     res.setHeader("Cache-Control", "private, no-cache");
@@ -81,7 +85,7 @@ export class LearnContentController {
       res.setHeader("Content-Encoding", "gzip");
       res.end(body.gzip);
     } else {
-      res.end(body.json);
+      res.end(await this.packages.json(body));
     }
   }
 }

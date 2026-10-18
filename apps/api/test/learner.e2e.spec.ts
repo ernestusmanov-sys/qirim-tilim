@@ -6,6 +6,7 @@ import { Client } from "pg";
 import request from "supertest";
 import { migrate } from "../scripts/migrate";
 import { resetRateLimit } from "../src/auth/rate-limit";
+import { DictionaryPackages } from "../src/learn/dictionary-packages.service";
 import { Fixture, PASSWORD, seed, TEST_API_URL, TEST_URL } from "./fixtures";
 
 process.env.DATABASE_URL = TEST_URL;
@@ -22,6 +23,7 @@ const one = async (sql: string, p: unknown[] = []) => (await db.query(sql, p)).r
 const ids: Record<string, string> = {};
 let release = 0;
 let staffToken = "";
+let packages: DictionaryPackages;
 
 async function asOwner<T>(fn: () => Promise<T>): Promise<T> {
   await db.query("BEGIN");
@@ -68,10 +70,12 @@ beforeAll(async () => {
     await db.query("INSERT INTO content.releases(course_id, version, snapshot, published_by) VALUES ($1, $2, $3, $4)",
       [course, release, JSON.stringify(snapshot), ids.owner]);
   });
+  await db.query("TRUNCATE content.dictionary_packages");     // пакет хранится в базе — от прошлого прогона не нужен
   const { AppModule } = await import("../src/app.module");
   const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
   app = mod.createNestApplication();
   await app.init();
+  packages = app.get(DictionaryPackages);
   staffToken = (await http().post("/auth/staff/login").set("x-qirim-csrf", "1")
     .send({ email: fx.users.editor.email, password: PASSWORD })).body.access_token;
 });
@@ -182,6 +186,24 @@ describe("контент для приложения", () => {
     expect(words[0].senses[0].translations.map((t) => t.text).sort()).toEqual(["дитя", "ребёнок"]);   // «малец» не утверждён
     const again = await http().get("/learn/dictionary").set(bearer(token)).set("If-None-Match", res.headers.etag);
     expect(again.status).toBe(304);
+  });
+
+  it("пакет собран заранее: правка словаря не меняет его до пересборки; пересборка — после затишья", async () => {
+    const before = (await http().get("/learn/dictionary").set(bearer(token))).body.version;
+    await asOwner(async () => {
+      await db.query("INSERT INTO lang.translations(sense_id, language, text, kind, review_status) VALUES ($1, 'ru', 'малыш', 'accepted', 'approved')", [ids.balaSense]);
+    });
+    // Ученик по-прежнему получает готовый пакет — сборки по запросу нет.
+    expect((await http().get("/learn/dictionary").set(bearer(token))).body.version).toBe(before);
+    const t0 = Date.now();
+    expect(await packages.tick({ now: t0 })).toBe("waiting");                 // словарь только что менялся
+    expect(await packages.tick({ now: t0 + 31_000 })).toBe("built");           // затих — пересобран
+    expect(await packages.tick({ now: t0 + 32_000 })).toBe("fresh");
+    const after = await http().get("/learn/dictionary").set(bearer(token));
+    expect(after.body.version).not.toBe(before);
+    expect(after.body.words[0].senses[0].translations.map((x: { text: string }) => x.text)).toContain("малыш");
+    const rows = (await db.query("SELECT count(*)::int AS n FROM content.dictionary_packages")).rows[0].n;
+    expect(rows).toBeLessThanOrEqual(2);                                       // хранятся два последних
   });
 
   it("словарь сжимается gzip, если клиент его принимает; без gzip — обычный JSON", async () => {

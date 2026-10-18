@@ -9,6 +9,7 @@ import { DbModule } from "./db/db.module";
 import { HealthController } from "./health.controller";
 import { JournalController } from "./journal/journal.controller";
 import { LearnContentService } from "./learn/content.service";
+import { DictionaryPackages } from "./learn/dictionary-packages.service";
 import { AppVersionController, LearnContentController, MeController, SyncController } from "./learn/learner.controller";
 import { SyncService } from "./learn/sync.service";
 import { ExercisesController } from "./exercises/exercises.controller";
@@ -46,6 +47,6 @@ const keys = loadKeys();
   controllers: [HealthController, AuthController, ReviewController, DictionaryController, ConflictsController, SourcesController, JournalController, CourseController, LessonsController, LibraryController, ReleasesController, MediaController, PublicMediaController, ExercisesController,
     MeController, LearnContentController, SyncController, AppVersionController],
   providers: [AuthGuard, ReviewService, TokensService, DictionaryService, ConflictsService, SourcesService, JournalService, CourseService, LessonsService, GrammarService, LibraryService, ReleasesService, MediaService, LocalMediaStorage, ExercisesService, ExerciseViews,
-    LearnerGuard, LearnContentService, SyncService],
+    LearnerGuard, LearnContentService, DictionaryPackages, SyncService],
 })
 export class AppModule {}
