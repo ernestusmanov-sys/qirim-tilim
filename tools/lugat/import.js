@@ -1,7 +1,7 @@
 // Загрузка КРУ из dictionary.db (разбор tools/lugat/parse.js) в словарь проекта.
 //
 //   node tools/lugat/parse.js "D:/новая темка/dictionary.db" lugat.json
-//   PG_MODULE=apps/api/node_modules/pg node tools/lugat/import.js <db-url> lugat.json "D:/новая темка/dictionary.db"
+//   PG_MODULE=apps/api/node_modules/pg node tools/lugat/import.js <db-url> lugat.json "D:/новая темка/dictionary.db" [--add-new]
 //
 // Решение владельца 2026-10-18 (09-owner-decisions.md): dictionary.db — КРУ, обработанный владельцем,
 // вычитанный и изданный; это основа словаря во всём проекте. Загрузчик кладёт статьи со статусом
@@ -12,11 +12,14 @@
 // Ничего не удаляет. Слово, которое уже есть в базе (из очереди разбора), получает значения из КРУ,
 // а расхождение уходит редактору (lang.conflicts). Две статьи КРУ с одним заглавием — одно слово,
 // значения обеих, и тоже расхождение редактору. Повторный запуск отказывается: импорт уже есть.
+// --add-new — дозагрузка: только статьи dictionary.db (words.id), которых среди уже загруженных нет, — например,
+// 1 587 статей КТ→РУ, восстановленных в Lügat 2026-10-18 (sync/restore_kt_entries.py). Загруженное не трогает.
 const { Client } = require(process.env.PG_MODULE);
 const fs = require("fs");
 const crypto = require("crypto");
 const { execSync } = require("child_process");
-const [, , URL, JSON_PATH, DB_PATH] = process.argv;
+const [, , URL, JSON_PATH, DB_PATH, FLAG] = process.argv;
+const ADD_NEW = FLAG === "--add-new";
 
 const NOTE = "Решение владельца 2026-10-18: КРУ из dictionary.db — обработан владельцем, вычитан и издан; принят основой словаря.";
 const uuid = () => crypto.randomUUID();
@@ -29,7 +32,7 @@ async function bulk(c, sql, rows) {
 }
 
 (async () => {
-  const entries = JSON.parse(fs.readFileSync(JSON_PATH, "utf8"));
+  let entries = JSON.parse(fs.readFileSync(JSON_PATH, "utf8"));
   const sha256 = crypto.createHash("sha256").update(fs.readFileSync(DB_PATH)).digest("hex");
   let parserVersion = null;
   try { parserVersion = execSync("git log -1 --format=%h -- tools/lugat/parse.js", { encoding: "utf8" }).trim() || null; } catch { /* вне репозитория */ }
@@ -54,7 +57,16 @@ async function bulk(c, sql, rows) {
          VALUES ($1, 'owner_dictionary', 'multilingual', 'general_dictionary', '{kt,ru,uk}', '{kt,ru,uk}', $2) RETURNING id`, sourceFields)).rows;
     }
     const done = (await c.query("SELECT count(*)::int AS n FROM lang.attestations WHERE source_id = $1", [source.id])).rows[0].n;
-    if (done) throw new Error(`КРУ из dictionary.db уже импортирован (${done} записей о происхождении) — повторно не загружаю`);
+    if (done && !ADD_NEW) throw new Error(`КРУ из dictionary.db уже импортирован (${done} записей о происхождении) — повторно не загружаю (дозагрузка новых статей: --add-new)`);
+    if (ADD_NEW) {
+      const have = new Set((await c.query(
+        `SELECT e.ordinal FROM src.source_entries e JOIN src.import_batches b ON b.id = e.import_batch_id
+         JOIN src.source_files f ON f.id = b.source_file_id WHERE f.source_id = $1 AND e.location LIKE 'words.id = %'`, [source.id])).rows.map((r) => r.ordinal));
+      const before = entries.length;
+      entries = entries.filter((e) => !have.has(e.src_id));
+      console.log(`дозагрузка: статей в файле ${before}, уже загружено ${have.size}, новых ${entries.length}`);
+      if (!entries.length) throw new Error("новых статей нет");
+    }
 
     let [file] = (await c.query("SELECT id FROM src.source_files WHERE source_id = $1 AND sha256 = $2", [source.id, sha256])).rows;
     if (!file) {
@@ -158,6 +170,11 @@ async function bulk(c, sql, rows) {
 
     // ---------------------------------------------------------------- отсылки «см.», «ср.», «ант.», «отриц. от»
     const byLemma = new Map();
+    // При дозагрузке отсылка может вести на слово, загруженное раньше.
+    if (ADD_NEW) for (const r of existing.values()) if (![...lex.values()].some((l) => l.id === r.id)) {
+      const k = r.lemma_cyrillic.toLowerCase();
+      byLemma.set(k, (byLemma.get(k) || []).concat({ id: r.id, lemma: r.lemma_cyrillic, homonym_index: r.h || null }));
+    }
     for (const l of lex.values()) {
       const k = l.lemma.toLowerCase();
       byLemma.set(k, (byLemma.get(k) || []).concat(l));
