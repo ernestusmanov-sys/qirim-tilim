@@ -28,6 +28,8 @@ import { LessonsService } from "./lessons/lessons.service";
 import { JournalService } from "./journal/journal.service";
 import { ConflictsController } from "./conflicts/conflicts.controller";
 import { CourseController } from "./course/course.controller";
+import { CurriculumController } from "./curriculum/curriculum.controller";
+import { CurriculumService } from "./curriculum/curriculum.service";
 import { CourseService } from "./course/course.service";
 import { ConflictsService } from "./conflicts/conflicts.service";
 import { DictionaryController } from "./dictionary/dictionary.controller";
@@ -45,8 +47,8 @@ const keys = loadKeys();
     JwtModule.register({ privateKey: keys.privateKey, publicKey: keys.publicKey, signOptions: { algorithm: "RS256" } }),
   ],
   controllers: [HealthController, AuthController, ReviewController, DictionaryController, ConflictsController, SourcesController, JournalController, CourseController, LessonsController, LibraryController, ReleasesController, MediaController, PublicMediaController, ExercisesController,
-    MeController, LearnContentController, SyncController, AppVersionController],
+    MeController, LearnContentController, SyncController, AppVersionController, CurriculumController],
   providers: [AuthGuard, ReviewService, TokensService, DictionaryService, ConflictsService, SourcesService, JournalService, CourseService, LessonsService, GrammarService, LibraryService, ReleasesService, MediaService, LocalMediaStorage, ExercisesService, ExerciseViews,
-    LearnerGuard, LearnContentService, DictionaryPackages, SyncService],
+    LearnerGuard, LearnContentService, DictionaryPackages, SyncService, CurriculumService],
 })
 export class AppModule {}

@@ -1,0 +1,169 @@
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { PoolClient } from "pg";
+import { Actor } from "../auth/auth.guard";
+import { DbService } from "../db/db.service";
+import { TIERS } from "./curriculum.schemas";
+import type { z } from "zod";
+import type { AddIn, CandidatesQuery, PatchIn, WordsQuery } from "./curriculum.schemas";
+
+/** Слово в словаре для строки плана: сохранённое или найденное по тексту леммы (самый ранний омоним). */
+const LEXEME = `coalesce(p.lexeme_id, (SELECT l2.id FROM lang.lexemes l2 WHERE lower(l2.lemma_cyrillic) = p.lemma AND l2.language = 'kt'
+                                     ORDER BY l2.homonym_index NULLS FIRST LIMIT 1))`;
+
+/**
+ * Программа курса (20-curriculum-plan.md; решения владельца 2026-10-18): слова по ступеням 100 / 300 / 600 /
+ * 1000 / 2000 / 5000 с частотностью по всей базе владельца. Предлагают и правят — владелец, редактор, автор;
+ * утверждает только владелец (и барьер 0026 в базе). У каждого слова — его статус в словаре: слово ступени,
+ * которого ещё нет в словаре или оно не утверждено, — приоритет для очереди редактора.
+ */
+@Injectable()
+export class CurriculumService {
+  constructor(@Inject(DbService) private readonly db: DbService) {}
+
+  async summary() {
+    const rows = await this.db.query<{ tier: number; total: number; approved: number; removed: number; dict_none: number; dict_imported: number; dict_verified: number; dict_approved: number }>(
+      `SELECT p.tier,
+              count(*) FILTER (WHERE p.status <> 'removed')::int AS total,
+              count(*) FILTER (WHERE p.status = 'approved')::int AS approved,
+              count(*) FILTER (WHERE p.status = 'removed')::int AS removed,
+              count(*) FILTER (WHERE p.status <> 'removed' AND l.id IS NULL)::int AS dict_none,
+              count(*) FILTER (WHERE p.status <> 'removed' AND l.review_status IN ('imported', 'needs_review'))::int AS dict_imported,
+              count(*) FILTER (WHERE p.status <> 'removed' AND l.review_status = 'verified')::int AS dict_verified,
+              count(*) FILTER (WHERE p.status <> 'removed' AND l.review_status = 'approved')::int AS dict_approved
+       FROM content.vocab_plan p LEFT JOIN lang.lexemes l ON l.id = ${LEXEME}
+       GROUP BY p.tier ORDER BY p.tier`);
+    const [{ computed_at }] = await this.db.query<{ computed_at: string | null }>("SELECT max(computed_at) AS computed_at FROM lang.word_frequency");
+    let prev = 0;
+    return {
+      frequency_computed_at: computed_at,
+      tiers: TIERS.map((t) => {
+        const r = rows.find((x) => x.tier === t.tier);
+        const target = t.total - prev;
+        prev = t.total;
+        return { ...t, target, total: r?.total ?? 0, approved: r?.approved ?? 0, removed: r?.removed ?? 0,
+          dictionary: { none: r?.dict_none ?? 0, imported: r?.dict_imported ?? 0, verified: r?.dict_verified ?? 0, approved: r?.dict_approved ?? 0 } };
+      }),
+    };
+  }
+
+  async words(q: z.output<typeof WordsQuery>) {
+    const where: string[] = [];
+    const params: unknown[] = [];
+    const add = (sql: string, v: unknown) => { params.push(v); where.push(sql.replace("?", `$${params.length}`)); };
+    if (q.tier) add("p.tier = ?", q.tier);
+    if (q.status !== "all") add("p.status = ?", q.status);
+    if (q.q) add("p.lemma LIKE ? || '%'", q.q.toLowerCase().replace(/[\\%_]/g, (m) => `\\${m}`));
+    if (q.dict === "none") where.push("l.id IS NULL");
+    else if (q.dict === "imported") where.push("l.review_status IN ('imported', 'needs_review')");
+    else if (q.dict !== "any") add("l.review_status = ?", q.dict);
+    params.push(q.limit, q.offset);
+    const rows = await this.db.query(
+      `SELECT p.id, p.tier, p.lemma, p.topic, p.status, p.origin, p.note, p.position, p.sense_id, p.decided_at,
+              u.display_name AS decided_by,
+              f.rank, f.sources, f.text_occurrences, f.forms,
+              l.id AS lexeme_id, l.homonym_index, l.review_status AS lexeme_status, (p.lexeme_id IS NULL AND l.id IS NOT NULL) AS lexeme_suggested,
+              coalesce((SELECT jsonb_agg(jsonb_build_object('id', s.id, 'order', s.sense_order, 'status', s.review_status,
+                          'ru', (SELECT string_agg(t.text, ', ' ORDER BY t.kind DESC, t.text) FROM lang.translations t
+                                 WHERE t.sense_id = s.id AND t.kind IN ('primary', 'accepted')))
+                        ORDER BY s.sense_order) FROM lang.senses s WHERE s.lexeme_id = l.id), '[]') AS senses,
+              count(*) OVER () AS total_rows
+       FROM content.vocab_plan p
+       LEFT JOIN lang.word_frequency f ON f.lemma = p.lemma
+       LEFT JOIN lang.lexemes l ON l.id = ${LEXEME}
+       LEFT JOIN learn.users u ON u.id = p.decided_by
+       ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
+       ORDER BY p.tier, p.position, p.lemma
+       LIMIT $${params.length - 1} OFFSET $${params.length}`, params);
+    const total = rows.length ? Number((rows[0] as { total_rows: string }).total_rows) : 0;
+    return { total, items: rows.map(({ total_rows: _t, ...r }) => r) };
+  }
+
+  /** Частые слова, которых ещё нет в плане, — чтобы добавить. */
+  async candidates(q: z.output<typeof CandidatesQuery>) {
+    const params: unknown[] = [];
+    let filter = "";
+    if (q.q) { params.push(q.q.toLowerCase().replace(/[\\%_]/g, (m) => `\\${m}`)); filter = `AND f.lemma LIKE $1 || '%'`; }
+    params.push(q.limit, q.offset);
+    return this.db.query(
+      `SELECT f.lemma, f.rank, f.sources, f.text_occurrences, f.forms, l.id AS lexeme_id, l.review_status AS lexeme_status
+       FROM lang.word_frequency f
+       LEFT JOIN LATERAL (SELECT id, review_status FROM lang.lexemes WHERE lower(lemma_cyrillic) = f.lemma AND language = 'kt'
+                          ORDER BY homonym_index NULLS FIRST LIMIT 1) l ON true
+       WHERE NOT EXISTS (SELECT 1 FROM content.vocab_plan p WHERE p.lemma = f.lemma) ${filter}
+       ORDER BY f.rank LIMIT $${params.length - 1} OFFSET $${params.length}`, params);
+  }
+
+  async add(input: z.output<typeof AddIn>, actor: Actor) {
+    return this.db.tx(actor.id, async (c) => {
+      const { rows: [pos] } = await c.query<{ rank: number | null }>("SELECT rank FROM lang.word_frequency WHERE lemma = $1", [input.lemma]);
+      const { rows } = await c.query(
+        `INSERT INTO content.vocab_plan(tier, lemma, topic, origin, position, created_by, lexeme_id, sense_id)
+         SELECT $1, $2, $3, 'manual', $4, $5, l.id,
+                (SELECT s.id FROM lang.senses s WHERE s.lexeme_id = l.id ORDER BY (s.review_status = 'approved') DESC, s.sense_order LIMIT 1)
+         FROM (SELECT 1) x LEFT JOIN LATERAL (SELECT id FROM lang.lexemes WHERE lower(lemma_cyrillic) = $2 AND language = 'kt'
+                                               ORDER BY homonym_index NULLS FIRST LIMIT 1) l ON true
+         ON CONFLICT (lemma) DO NOTHING RETURNING id, tier`,
+        [input.tier, input.lemma, input.topic, pos?.rank ?? 100000, actor.id]);
+      if (!rows[0]) {
+        const { rows: [ex] } = await c.query<{ tier: number; status: string }>("SELECT tier, status FROM content.vocab_plan WHERE lemma = $1", [input.lemma]);
+        throw new ConflictException(`Слово уже в плане: ступень ${ex.tier}${ex.status === "removed" ? " (убрано — верните его там)" : ""}`);
+      }
+      await this.audit(c, actor, "curriculum.add", rows[0].id, { lemma: input.lemma, tier: input.tier });
+      return rows[0];
+    });
+  }
+
+  async patch(id: string, input: z.output<typeof PatchIn>, actor: Actor) {
+    return this.db.tx(actor.id, async (c) => {
+      const { rows: [p] } = await c.query<{ lemma: string; status: string; lexeme_id: string | null }>(
+        "SELECT lemma, status, lexeme_id FROM content.vocab_plan WHERE id = $1 FOR UPDATE", [id]);
+      if (!p) throw new NotFoundException("Слова нет в плане");
+      // Убрать утверждённое — только владелец (и барьер 0026).
+      if (p.status === "approved" && input.status === "removed" && actor.role !== "owner") {
+        throw new ForbiddenException("Утверждённое слово убирает только владелец");
+      }
+      const sets: string[] = [];
+      const params: unknown[] = [id];
+      const set = (col: string, v: unknown) => { params.push(v); sets.push(`${col} = $${params.length}`); };
+      if (input.tier !== undefined) set("tier", input.tier);
+      if (input.topic !== undefined) set("topic", input.topic);
+      if (input.note !== undefined) set("note", input.note ?? null);
+      if (input.status !== undefined) set("status", input.status);
+      if (input.sense_id !== undefined) {
+        if (input.sense_id) {
+          // Значение — только у слова этой леммы; выбор значения закрепляет и слово.
+          const { rows: [s] } = await c.query<{ lexeme_id: string }>(
+            `SELECT s.lexeme_id FROM lang.senses s JOIN lang.lexemes l ON l.id = s.lexeme_id
+             WHERE s.id = $1 AND lower(l.lemma_cyrillic) = $2`, [input.sense_id, p.lemma]);
+          if (!s) throw new BadRequestException("Это значение не относится к слову плана");
+          set("lexeme_id", s.lexeme_id);
+        }
+        set("sense_id", input.sense_id);
+      }
+      await c.query(`UPDATE content.vocab_plan SET ${sets.join(", ")} WHERE id = $1`, params);
+      await this.audit(c, actor, "curriculum.edit", id, { lemma: p.lemma, ...input });
+      const { rows: [now] } = await c.query("SELECT id, tier, status, topic, sense_id, lexeme_id FROM content.vocab_plan WHERE id = $1", [id]);
+      return now;
+    });
+  }
+
+  /** Утверждение списка — владелец (решение 2026-10-18). Убранные не утверждаются. */
+  async approve(ids: string[], actor: Actor) {
+    if (actor.role !== "owner") throw new ForbiddenException("Список ступени утверждает только владелец");
+    return this.db.tx(actor.id, async (c) => {
+      const { rows } = await c.query<{ id: string; lemma: string; tier: number }>(
+        `UPDATE content.vocab_plan p SET status = 'approved', decided_by = $2, decided_at = now(),
+                lexeme_id = coalesce(p.lexeme_id, (SELECT l.id FROM lang.lexemes l WHERE lower(l.lemma_cyrillic) = p.lemma AND l.language = 'kt'
+                                                   ORDER BY l.homonym_index NULLS FIRST LIMIT 1))
+         WHERE p.id = ANY($1::uuid[]) AND p.status = 'proposed' RETURNING p.id, p.lemma, p.tier`, [ids, actor.id]);
+      await this.audit(c, actor, "curriculum.approve", null, { count: rows.length, lemmas: rows.slice(0, 50).map((r) => r.lemma) });
+      return { approved: rows.length, skipped: ids.length - rows.length };
+    });
+  }
+
+  private async audit(c: PoolClient, actor: Actor, action: string, id: string | null, detail: unknown) {
+    await c.query(
+      `INSERT INTO ops.admin_audit(actor_id, action, target_table, target_id, detail) VALUES ($1, $2, 'content.vocab_plan', $3, $4)`,
+      [actor.id, action, id, JSON.stringify(detail)]);
+  }
+}
