@@ -102,9 +102,29 @@ describe("план ступеней", () => {
     expect((await one("SELECT status, decided_by FROM content.vocab_plan WHERE id = $1", [ids.planBala]))).toEqual({ status: "approved", decided_by: ids.owner });
   });
 
-  it("правка утверждённого (ступень) возвращает его в «предложено»; убрать утверждённое — только владелец", async () => {
+  it("утверждённое меняет только владелец: статус, ступень, значение; тему — все; барьер базы — тоже", async () => {
     expect((await http().patch(`/admin/curriculum/words/${ids.planBala}`).set(as("editor")).send({ status: "removed" })).status).toBe(403);
-    await http().patch(`/admin/curriculum/words/${ids.planBala}`).set(as("author")).send({ tier: 2 });
+    expect((await http().patch(`/admin/curriculum/words/${ids.planBala}`).set(as("editor")).send({ status: "proposed" })).status).toBe(403);
+    expect((await http().patch(`/admin/curriculum/words/${ids.planBala}`).set(as("author")).send({ tier: 2 })).status).toBe(403);
+    expect((await http().patch(`/admin/curriculum/words/${ids.planBala}`).set(as("author")).send({ topic: "Семья и дом" })).status).toBe(200);
+    expect((await one("SELECT status, topic FROM content.vocab_plan WHERE id = $1", [ids.planBala]))).toEqual({ status: "approved", topic: "Семья и дом" });
+    // В обход API: редактор снимает утверждение — отказ базы.
+    const api = new Client({ connectionString: TEST_API_URL });
+    await api.connect();
+    try {
+      await api.query("BEGIN");
+      await api.query("SELECT set_config('app.actor_type','human',true), set_config('app.actor_id',$1,true)", [fx.users.editor.id]);
+      await expect(api.query("UPDATE content.vocab_plan SET status = 'proposed' WHERE id = $1", [ids.planBala])).rejects.toMatchObject({ code: "42501" });
+      await api.query("ROLLBACK");
+      await api.query("BEGIN");
+      await api.query("SELECT set_config('app.actor_type','human',true), set_config('app.actor_id',$1,true)", [fx.users.editor.id]);
+      await expect(api.query("UPDATE content.vocab_plan SET tier = 3 WHERE id = $1", [ids.planBala])).rejects.toMatchObject({ code: "42501" });
+      await api.query("ROLLBACK");
+    } finally {
+      await api.end();
+    }
+    // Владелец переносит в другую ступень — слово снова «предложено», его утверждают заново.
+    await http().patch(`/admin/curriculum/words/${ids.planBala}`).set(as("owner")).send({ tier: 2 });
     expect((await one("SELECT status, tier, decided_by FROM content.vocab_plan WHERE id = $1", [ids.planBala]))).toEqual({ status: "proposed", tier: 2, decided_by: null });
     await http().post("/admin/curriculum/approve").set(as("owner")).send({ ids: [ids.planBala] });
     expect((await http().patch(`/admin/curriculum/words/${ids.planBala}`).set(as("owner")).send({ status: "removed" })).status).toBe(200);

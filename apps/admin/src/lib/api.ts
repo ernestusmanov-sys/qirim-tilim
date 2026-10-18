@@ -249,10 +249,45 @@ export const api = {
   conflictResolve: (id: string, body: ResolveInput) =>
     request<{ status: string; resolution: string; lexeme_status: string; changed?: boolean }>(
       `/admin/conflicts/${encodeURIComponent(id)}/resolve`, { method: "POST", body: JSON.stringify(body) }),
+  // «Программа» — словарные ступени (20-curriculum-plan.md)
+  curriculumSummary: () => request<CurriculumSummary>("/admin/curriculum/summary"),
+  curriculumWords: (f: CurriculumFilters) => request<{ total: number; items: PlanWord[] }>(`/admin/curriculum/words${qs({ ...f })}`),
+  curriculumCandidates: (f: { q?: string; limit?: number; offset?: number }) =>
+    request<PlanCandidate[]>(`/admin/curriculum/candidates${qs({ ...f })}`),
+  curriculumAdd: (body: { lemma: string; tier: number; topic?: string | null }) =>
+    request<{ id: string; tier: number }>("/admin/curriculum/words", { method: "POST", body: JSON.stringify(body) }),
+  curriculumPatch: (id: string, body: { tier?: number; topic?: string | null; sense_id?: string | null; status?: "proposed" | "removed" }) =>
+    request<{ id: string; tier: number; status: string }>(`/admin/curriculum/words/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) }),
+  curriculumApprove: (ids: string[]) =>
+    request<{ approved: number; skipped: number }>("/admin/curriculum/approve", { method: "POST", body: JSON.stringify({ ids }) }),
   dictBatchApprove: (ids: string[]) =>
     request<{ approved: number; failed: number; results: Array<{ lexeme_id: string; ok: boolean; error?: string }> }>(
       "/admin/dictionary/batch-approve", { method: "POST", body: JSON.stringify({ lexeme_ids: ids }) }),
 };
+
+export interface CurriculumFilters {
+  tier?: string;
+  status?: string;
+  dict?: string;
+  q?: string;
+  limit?: number;
+  offset?: number;
+}
+export interface CurriculumTier {
+  tier: number; total: number; target: number; cefr: string; approved: number; removed: number;
+  dictionary: { none: number; imported: number; verified: number; approved: number };
+}
+export interface CurriculumSummary { frequency_computed_at: string | null; tiers: CurriculumTier[] }
+export interface PlanWord {
+  id: string; tier: number; lemma: string; topic: string | null; status: "proposed" | "approved" | "removed"; origin: string;
+  note: string | null; position: number; sense_id: string | null; decided_at: string | null; decided_by: string | null;
+  rank: number | null; sources: number | null; text_occurrences: number | null; forms: string[] | null;
+  lexeme_id: string | null; homonym_index: number | null; lexeme_status: string | null; lexeme_suggested: boolean;
+  senses: Array<{ id: string; order: number; status: string; ru: string | null }>;
+}
+export interface PlanCandidate {
+  lemma: string; rank: number; sources: number; text_occurrences: number; forms: string[]; lexeme_id: string | null; lexeme_status: string | null;
+}
 
 export interface DictFilters {
   status?: string;

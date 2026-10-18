@@ -118,9 +118,11 @@ export class CurriculumService {
       const { rows: [p] } = await c.query<{ lemma: string; status: string; lexeme_id: string | null }>(
         "SELECT lemma, status, lexeme_id FROM content.vocab_plan WHERE id = $1 FOR UPDATE", [id]);
       if (!p) throw new NotFoundException("Слова нет в плане");
-      // Убрать утверждённое — только владелец (и барьер 0026).
-      if (p.status === "approved" && input.status === "removed" && actor.role !== "owner") {
-        throw new ForbiddenException("Утверждённое слово убирает только владелец");
+      // У утверждённого слова ступень, значение и статус меняет только владелец (и барьер 0028);
+      // тему и заметку — все, кто правит план.
+      const sensitive = input.tier !== undefined || input.sense_id !== undefined || input.status !== undefined;
+      if (p.status === "approved" && sensitive && actor.role !== "owner") {
+        throw new ForbiddenException("Утверждённое слово программы меняет только владелец");
       }
       const sets: string[] = [];
       const params: unknown[] = [id];
