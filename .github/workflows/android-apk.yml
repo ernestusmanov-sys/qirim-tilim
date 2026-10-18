@@ -13,6 +13,11 @@ on:
     branches: [main]
     paths: ["apps/mobile/**", "packages/answer-check/**", "packages/srs/**", ".github/workflows/android-apk.yml"]
   workflow_dispatch:
+    inputs:
+      api_url:
+        description: "Адрес API вместо QT_API_URL (например, стенд https://qirim-tilim-api-test.onrender.com); в имени APK — «-stand»"
+        required: false
+        default: ""
 
 jobs:
   apk:
@@ -20,7 +25,8 @@ jobs:
     timeout-minutes: 60
     env:
       # Читаются и при prebuild (манифест), и при сборке JS — поэтому на всё задание.
-      EXPO_PUBLIC_API_URL: ${{ vars.QT_API_URL }}
+      EXPO_PUBLIC_API_URL: ${{ inputs.api_url || vars.QT_API_URL }}
+      QT_STAND: ${{ inputs.api_url != '' && '1' || '' }}
       QT_ALLOW_HTTP: ${{ vars.QT_ALLOW_HTTP }}
     defaults:
       run:
@@ -61,7 +67,7 @@ jobs:
       - name: Name the APK by version
         run: |
           v=$(node -p "require('./app.json').expo.version")
-          suffix=$([ "$QT_ALLOW_HTTP" = "1" ] && echo "-test" || true)
+          suffix=$([ "$QT_ALLOW_HTTP" = "1" ] && echo "-test" || true)$([ "$QT_STAND" = "1" ] && echo "-stand" || true)
           mkdir -p dist-apk
           cp android/app/build/outputs/apk/release/app-release.apk "dist-apk/qirim-tilim-$v$suffix.apk"
           sha256sum dist-apk/*.apk
