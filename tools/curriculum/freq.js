@@ -1,66 +1,110 @@
-// Прототип частотного списка крымскотатарских лемм по текстам владельца (библиотека рабочей базы).
-// Лемма словоформы: самое длинное слово словаря, с которого она начинается, если остаток похож на цепочку
-// аффиксов; у глаголов — основа без -макъ/-мек. Приблизительно: для программы список проверяет человек.
-// Usage: node freq.js <master-url> <stand-url> <out.csv>
+// Частотный список крымскотатарских лемм по ВСЕЙ базе источников владельца (docs/architecture/20-curriculum-plan.md).
+//
+// - Тексты (учебники, «дерслер», стихи, сказки, этикет, культура речи) — целиком.
+// - Словари — только примеры и выражения внутри статьи: заглавное слово статьи не считается (в словаре
+//   каждое слово стоит заглавным один раз — это не частотность), «~» в примерах = заглавное слово.
+// - Русский и украинский текст отсекается по отрезкам: отрезок (между ; ( ) / – : . и т. п.) идёт в счёт,
+//   если крымскотатарских слов в нём больше, чем русских.
+// - Лемма словоформы: самое длинное слово словаря, с которого она начинается, если остаток — цепочка
+//   аффиксов; у глаголов — основа без -макъ/-мек. Приблизительно: списки ступеней проверяет человек.
+//
+// Usage: PG_MODULE=apps/api/node_modules/pg node tools/curriculum/freq.js <master-url> <lexicon-url> <out.csv>
+//   master-url — база с источниками (src.*); lexicon-url — база со словами (стенд: там весь объём слов).
 const { Client } = require(process.env.PG_MODULE);
 const fs = require("fs");
-const [, , MASTER, STAND, OUT] = process.argv;
-const SOURCES = ["lessons", "reading", "textbook", "etiquette", "speech_culture"];
+const [, , MASTER, LEXICON, OUT] = process.argv;
+const TEXT_TYPES = new Set(["lessons", "reading", "textbook", "etiquette", "speech_culture"]);
+// Вес источника (корпусная практика): связный текст — живая речь; примеры в общих словарях — подтверждение
+// (подобраны под каждое, в том числе редкое, слово); терминология, имена, ойконимы — не для общих ступеней.
+const WEIGHT = { lessons: 1, reading: 1, textbook: 1, etiquette: 1, speech_culture: 1,
+  general_dictionary: 1 / 3, phraseology: 1 / 3, orthoepic: 1 / 3, thematic: 1 / 3,
+  terminology: 0, onomastics: 0 };
+const weightOf = (type) => WEIGHT[type] ?? 1 / 3;
 const AFFIX = /^(лар|лер|ым|им|ум|юм|м|ынъ|инъ|унъ|юнъ|нъ|ы|и|у|ю|сы|си|ымыз|имиз|ынъыз|инъиз|нынъ|нинъ|гъа|ге|къа|ке|на|не|а|е|я|ны|ни|да|де|та|те|нда|нде|дан|ден|тан|тен|ндан|нден|нен|ман|мен|ды|ди|ты|ти|ду|дю|ту|тю|й|ар|ер|ыр|ир|р|джакъ|джек|аджакъ|еджек|гъан|ген|къан|кен|ма|ме|мадан|меден|ып|ип|са|се|сын|син|мыз|миз|сынъ|синъ|мы|ми|дыр|дир|тыр|тир|джы|джи|чы|чи|лыкъ|лик|лы|ли|сыз|сиз|дже|джа|эди|экен|ят|ет|рлар|рлер|лары|лери|ларны|лерни|ларда|лерде|лардан|лерден|ларгъа|лерге|ларнынъ|лернинъ)+$/;
+// Буквы, которых нет в русском письме, — верный признак крымскотатарского слова.
+const KT_MARK = /къ|гъ|нъ|дж/;
 
 (async () => {
   const m = new Client({ connectionString: MASTER, ssl: { rejectUnauthorized: true } });
-  const s = new Client({ connectionString: STAND, ssl: { rejectUnauthorized: true } });
+  const s = new Client({ connectionString: LEXICON, ssl: { rejectUnauthorized: true } });
   await m.connect(); await s.connect();
-  const lex = (await s.query(`SELECT lower(lemma_cyrillic) AS l, min(homonym_index) h FROM lang.lexemes WHERE lexeme_kind = 'word' AND lemma_cyrillic !~ '[ ()!?,.]' GROUP BY 1`)).rows;
-  const ru = new Set((await s.query("SELECT DISTINCT lower(text) t FROM lang.translations WHERE text ~ '^[а-яё-]+$'")).rows.map((r) => r.t));
-  const lemmas = new Set(lex.map((r) => r.l));
-  const stems = new Map();   // основа глагола → лемма
+  const lemmas = new Set((await s.query(
+    `SELECT DISTINCT lower(lemma_cyrillic) AS l FROM lang.lexemes WHERE lexeme_kind = 'word' AND lemma_cyrillic !~ '[ ()!?,.]'`)).rows.map((r) => r.l));
+  const ruWords = new Set((await s.query(
+    `SELECT DISTINCT lower(w) AS t FROM lang.translations, regexp_split_to_table(text, '[^а-яёА-ЯЁ-]+') AS w WHERE length(w) > 0`)).rows.map((r) => r.t));
+  const stems = new Map();
   for (const l of lemmas) { const st = l.replace(/(макъ|мек)$/, ""); if (st !== l && st.length >= 2) stems.set(st, l); }
-  const texts = (await m.query(
-    `SELECT s.title, coalesce(e.headword_raw,'') || ' ' || coalesce(e.body_raw,'') AS t
+  const entries = await m.query(
+    `SELECT s.title, s.content_type, e.headword_raw AS head, e.body_raw AS body
      FROM src.sources s JOIN src.source_files f ON f.source_id = s.id JOIN src.import_batches b ON b.source_file_id = f.id
-     JOIN src.source_entries e ON e.import_batch_id = b.id WHERE s.content_type = ANY($1)`, [SOURCES])).rows;
+     JOIN src.source_entries e ON e.import_batch_id = b.id`);
   await m.end(); await s.end();
 
-  const freq = new Map();   // лемма → { n, books:Set, forms:Map }
-  let tokens = 0, kt = 0;
   const cache = new Map();
   const lemmaOf = (w) => {
     if (cache.has(w)) return cache.get(w);
-    let best = null;
-    if (lemmas.has(w)) best = w;
-    else {
-      for (let i = w.length - 1; i >= 2; i--) {
-        const head = w.slice(0, i), rest = w.slice(i);
-        if (!AFFIX.test(rest)) continue;
-        if (lemmas.has(head)) { best = head; break; }
-        if (stems.has(head)) { best = stems.get(head); break; }
-      }
+    let best = lemmas.has(w) ? w : null;
+    if (!best) for (let i = w.length - 1; i >= 2; i--) {
+      const head = w.slice(0, i), rest = w.slice(i);
+      if (!AFFIX.test(rest)) continue;
+      if (lemmas.has(head)) { best = head; break; }
+      if (stems.has(head)) { best = stems.get(head); break; }
     }
-    // Русское слово (есть среди русских переводов и нет такой крымскотатарской леммы) — не считаем.
-    if (best && ru.has(w) && !lemmas.has(w)) best = null;
     cache.set(w, best);
     return best;
   };
-  for (const { title, t } of texts) {
-    for (const raw of String(t ?? "").toLowerCase().replace(/́/g, "").match(/[а-яёъь]+/g) ?? []) {
-      tokens++;
-      if (raw.length < 1) continue;
-      const l = lemmaOf(raw);
-      if (!l) continue;
-      kt++;
-      const f = freq.get(l) ?? { n: 0, books: new Set(), forms: new Map() };
-      f.n++; f.books.add(title); f.forms.set(raw, (f.forms.get(raw) ?? 0) + 1);
-      freq.set(l, f);
+  // Три вида слов. Точно крымскотатарское — особые буквы или сводится к лемме и не встречается в русских
+  // переводах. Точно русское — есть в переводах и не сводится ни к одной лемме. Остальное — неоднозначное
+  // («ве», «бир», «да», «о», «он»): его решают соседи — идёт в счёт, если отрезок крымскотатарский.
+  const kindOf = (w) => {
+    if (KT_MARK.test(w)) return "kt";
+    const lemma = lemmaOf(w) !== null;
+    if (lemma && !ruWords.has(w)) return "kt";
+    if (!lemma && ruWords.has(w)) return "ru";
+    return lemma ? "both" : "other";
+  };
+
+  const freq = new Map();
+  let tokens = 0, counted = 0;
+  const bySource = new Map();
+  for (const e of entries.rows) {
+    const w8 = weightOf(e.content_type);
+    if (!w8) continue;
+    const dict = !TEXT_TYPES.has(e.content_type);
+    const headword = String(e.head ?? "").toLowerCase().replace(/́/g, "").match(/[а-яёъь-]+/)?.[0] ?? "";
+    let text = String(e.body ?? "");
+    if (!dict) text = `${e.head ?? ""} ${text}`;
+    else if (headword) text = text.replace(/~/g, headword);
+    text = text.toLowerCase().replace(/́/g, "");
+    for (const seg of text.split(/[;:()\[\]/«»"„“.!?–—\n]+| - /)) {
+      const words = seg.match(/[а-яёъь]+/g) ?? [];
+      tokens += words.length;
+      const kinds = words.map(kindOf);
+      const kt = kinds.filter((k) => k === "kt").length;
+      const ru = kinds.filter((k) => k === "ru").length;
+      if (kt === 0 || kt <= ru) continue;
+      for (const [i, w] of words.entries()) {
+        if (kinds[i] !== "kt" && kinds[i] !== "both") continue;
+        const l = lemmaOf(w);
+        if (!l) continue;
+        // В словаре заглавное слово статьи в её же примерах — тоже употребление, но не в заголовке.
+        counted++;
+        const f = freq.get(l) ?? { n: 0, raw: 0, text: 0, src: new Set(), forms: new Map() };
+        f.n += w8; f.raw++; if (!dict) f.text++; f.src.add(e.title); f.forms.set(w, (f.forms.get(w) ?? 0) + 1);
+        freq.set(l, f);
+        bySource.set(e.title, (bySource.get(e.title) ?? 0) + 1);
+      }
     }
   }
-  const rows = [...freq].map(([l, f]) => ({ l, n: f.n, books: f.books.size, score: f.n * Math.log2(1 + f.books.size),
-    forms: [...f.forms].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([w]) => w).join(" ") }))
-    .sort((a, b) => b.score - a.score);
-  fs.writeFileSync(OUT, "﻿ранг;лемма;вхождений;книг;формы\n" + rows.map((r, i) => `${i + 1};${r.l};${r.n};${r.books};${r.forms}`).join("\n"), "utf8");
-  console.log(`текстов ${texts.length}, слов всего ${tokens}, сведено к крымскотатарским леммам ${kt}, разных лемм ${rows.length}`);
-  const cover = (k) => (rows.slice(0, k).reduce((a, r) => a + r.n, 0) / kt * 100).toFixed(1);
-  console.log(`покрытие текста: 100 лемм — ${cover(100)}%, 300 — ${cover(300)}%, 600 — ${cover(600)}%, 1000 — ${cover(1000)}%, 2000 — ${cover(2000)}%`);
-  console.log(rows.slice(0, 120).map((r, i) => `${i + 1}.${r.l}(${r.n}/${r.books})`).join(" "));
+  const rows = [...freq].map(([l, f]) => ({ l, n: f.n, raw: f.raw, text: f.text, src: f.src.size, score: f.n * Math.log2(1 + f.src.size),
+    forms: [...f.forms].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([w]) => w).join(" ") })).sort((a, b) => b.score - a.score);
+  fs.writeFileSync(OUT, "﻿ранг;лемма;балл;вхождений всего;в связных текстах;источников;формы\n" + rows.map((r, i) =>
+    `${i + 1};${r.l};${r.score.toFixed(1)};${r.raw};${r.text};${r.src};${r.forms}`).join("\n"), "utf8");
+  // Покрытие — по связным текстам: доля живой речи, которую понимает знающий первые N слов.
+  const textTotal = rows.reduce((a, r) => a + r.text, 0);
+  const cover = (k) => (rows.slice(0, k).reduce((a, r) => a + r.text, 0) / textTotal * 100).toFixed(1);
+  console.log(`записей ${entries.rows.length}, слов всего ${tokens}, крымскотатарских в счёте ${counted}, разных лемм ${rows.length}, источников ${bySource.size}`);
+  console.log(`покрытие: 100 — ${cover(100)}%, 300 — ${cover(300)}%, 600 — ${cover(600)}%, 1000 — ${cover(1000)}%, 2000 — ${cover(2000)}%, 5000 — ${cover(5000)}%`);
+  console.log("по источникам:", [...bySource].sort((a, b) => b[1] - a[1]).map(([t, n]) => `${t.slice(0, 40)}: ${n}`).join(" | "));
+  console.log(rows.slice(0, 150).map((r, i) => `${i + 1}.${r.l}(${r.raw}/${r.src})`).join(" "));
 })().catch((e) => { console.error(e); process.exitCode = 1; });
