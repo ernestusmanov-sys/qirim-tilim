@@ -144,8 +144,8 @@ function ApproveImport({ s, onDone }: { s: SourceItem; onDone: (message: string)
     <div className={styles.form}>
       <p className={styles.wide}>
         Будут утверждены все слова этого источника со статусом «импортировано» — {formatNumber(s.imported_lexemes)} — вместе
-        с их значениями, переводами и вариантами из него же. Слова с открытым расхождением и слова, которые вы сами
-        проверяли, останутся — их решают по одному. Действие записывается в журнал от вашего имени.
+        с их значениями, переводами и вариантами из него же. Слова с открытым расхождением и слова, которые после
+        импорта правили, проверяли или решали в очереди, останутся — их утверждают обычным путём. Действие записывается в журнал от вашего имени.
       </p>
       {error && <p className={`alert alert-error ${styles.wide}`} role="alert">{error}</p>}
       {busy && <p className={`hint ${styles.wide}`} role="status">Утверждено слов: {formatNumber(done.lexemes)}…</p>}

@@ -134,6 +134,9 @@ describe("утвердить импорт источника целиком (002
     await db.query("INSERT INTO lang.lexeme_relations(from_lexeme_id, to_lexeme_id, relation, review_status) VALUES ($1, $2, 'see', 'imported')", [ids.ui, ids.ev]);
     ids.disputed = (await word("бала")).id;
     await db.query("INSERT INTO lang.conflicts(lexeme_id, description) VALUES ($1, 'две статьи')", [ids.disputed]);
+    // Слово, которое редактор поправил после импорта, — только обычным путём (проверено → утверждено).
+    ids.edited = (await word("китап")).id;
+    await db.query("INSERT INTO lang.review_actions(lexeme_id, action, actor_id) VALUES ($1, 'edit', $2)", [ids.edited, fx.users.editor.id]);
     // Значение того же слова из другого источника — не утверждается вместе с этим.
     ids.foreignSense = (await one("INSERT INTO lang.senses(lexeme_id, sense_order, review_status) VALUES ($1, 2, 'imported') RETURNING id", [ids.ev])).id;
   });
@@ -151,20 +154,21 @@ describe("утвердить импорт источника целиком (002
 
   it("список показывает, сколько слов ждут утверждения", async () => {
     const res = await http().get("/admin/sources").set(as("owner"));
-    expect(res.body.items.find((s: { id: string }) => s.id === ids.src)).toMatchObject({ kind: "owner_dictionary", imported_lexemes: 3 });
+    expect(res.body.items.find((s: { id: string }) => s.id === ids.src)).toMatchObject({ kind: "owner_dictionary", imported_lexemes: 4 });
   });
 
   it("владелец утверждает частями; расхождение и чужое значение остаются; отсылка — когда утверждены оба слова", async () => {
     const first = await http().post(`/admin/sources/${ids.src}/approve-import`).set(as("owner")).send({ confirm_title: "КРУ тест", limit: 1 });
     expect(first.status).toBe(200);
-    expect(first.body).toMatchObject({ lexemes: 1, remaining: 1, held: 1 });
+    expect(first.body).toMatchObject({ lexemes: 1, remaining: 1, held: 2 });
     const rest = await http().post(`/admin/sources/${ids.src}/approve-import`).set(as("owner")).send({ confirm_title: "КРУ тест" });
-    expect(rest.body).toMatchObject({ lexemes: 1, remaining: 0, held: 1, relations: 1 });
+    expect(rest.body).toMatchObject({ lexemes: 1, remaining: 0, held: 2, relations: 1 });
     for (const id of [ids.ev, ids.ui]) expect(await status("lang.lexemes", id)).toBe("approved");
     expect(await status("lang.senses", ids.evSense)).toBe("approved");
     expect(await status("lang.lexeme_variants", ids.evVariant)).toBe("approved");
     expect(await status("lang.senses", ids.foreignSense)).toBe("imported");
     expect(await status("lang.lexemes", ids.disputed)).toBe("imported");
+    expect(await status("lang.lexemes", ids.edited)).toBe("imported");
     expect((await one("SELECT review_status FROM lang.lexeme_relations WHERE from_lexeme_id = $1", [ids.ui])).review_status).toBe("approved");
     expect((await one("SELECT count(*)::int AS n FROM lang.translations t JOIN lang.senses s ON s.id = t.sense_id WHERE s.lexeme_id = ANY($1::uuid[]) AND t.review_status = 'approved'",
       [[ids.ev, ids.ui]])).n).toBe(2);

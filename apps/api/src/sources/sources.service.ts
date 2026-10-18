@@ -65,8 +65,8 @@ export class SourcesService {
    * Владелец утверждает импорт своего словаря целиком (0029; решение владельца 2026-10-18 о КРУ из
    * dictionary.db). Утверждаются слова со статусом «импортировано», пришедшие из этого источника,
    * их значения, переводы и варианты из него же, отсылки между уже утверждёнными словами. Не трогаются:
-   * слова с открытым расхождением (решаются по одному), слова, которые владелец сам проверял (четыре
-   * глаза, 0011), значения из других источников. Барьер в БД пропускает только владельца.
+   * слова с открытым расхождением (решаются по одному), слова, которые после импорта правили, проверяли,
+   * возвращали или решали в очереди (обычный путь, четыре глаза), значения из других источников. Барьер в БД пропускает только владельца.
    * За один запрос — limit слов; админка повторяет, пока remaining > 0.
    */
   async approveImport(id: string, input: ApproveImportInput, actor: Actor) {
@@ -80,7 +80,11 @@ export class SourcesService {
         SELECT DISTINCT x.id FROM lang.attestations a JOIN lang.lexemes x ON x.id = a.lexeme_id
         WHERE a.source_id = $1 AND x.review_status = 'imported'
           AND NOT EXISTS (SELECT 1 FROM lang.conflicts k WHERE k.lexeme_id = x.id AND k.status = 'open')
-          AND NOT EXISTS (SELECT 1 FROM lang.review_actions ra WHERE ra.lexeme_id = x.id AND ra.action = 'verify' AND ra.actor_id = $2)`;
+          -- Только слово в том виде, как пришло из источника: после правки, проверки или возврата (кем угодно)
+          -- и после решения из очереди — обычный путь «проверено → утверждено», иначе правка прошла бы без второй пары глаз.
+          AND NOT EXISTS (SELECT 1 FROM lang.review_actions ra WHERE ra.lexeme_id = x.id AND ra.action IN ('edit', 'verify', 'return'))
+          AND NOT EXISTS (SELECT 1 FROM src.review_decisions d WHERE x.id = ANY(d.lexeme_ids))
+          AND $2::uuid IS NOT NULL`;
       const ids = (await c.query<{ id: string }>(`${eligible} LIMIT $3`, [id, actor.id, input.limit])).rows.map((r) => r.id);
       const senses = (await c.query<{ id: string }>(
         `UPDATE lang.senses se SET review_status = 'approved'
