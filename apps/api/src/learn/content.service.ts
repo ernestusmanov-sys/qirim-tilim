@@ -1,10 +1,16 @@
 import { Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { createHash } from "node:crypto";
-import { gzipSync } from "node:zlib";
+import { promisify } from "node:util";
+import { gzip } from "node:zlib";
+
+const gzipAsync = promisify(gzip);
 import { DbService } from "../db/db.service";
 
-/** Словарный пакет живёт в памяти столько — после утверждения слово появится у учеников не позже. */
-const DICTIONARY_CACHE_MS = 60_000;
+/**
+ * Словарный пакет живёт в памяти столько — после утверждения слово появится у учеников не позже.
+ * Сборка на полном объёме (стенд, 32,7 тыс. слов) — около 35 с на бесплатном тарифе, поэтому не чаще.
+ */
+const DICTIONARY_CACHE_MS = 15 * 60_000;
 
 export interface DictionaryPackage { version: string; generated_at: string; words: unknown[] }
 /** Пакет, готовый к отправке: JSON и его gzip (несколько мегабайт → в разы меньше на мобильной сети). */
@@ -17,6 +23,8 @@ export interface DictionaryBody { version: string; json: Buffer; gzip: Buffer }
 @Injectable()
 export class LearnContentService {
   private dictionary: { at: number; pkg: DictionaryPackage; body: DictionaryBody } | null = null;
+  /** Идущая сборка: параллельные запросы ждут её, а не запускают каждый свою. */
+  private building: Promise<void> | null = null;
 
   constructor(@Inject(DbService) private readonly db: DbService) {}
 
@@ -42,7 +50,14 @@ export class LearnContentService {
    * хеш содержимого: приложение присылает свою в If-None-Match и получает 304, если ничего не менялось.
    */
   async dictionaryPackage(): Promise<DictionaryPackage> {
-    if (this.dictionary && Date.now() - this.dictionary.at < DICTIONARY_CACHE_MS) return this.dictionary.pkg;
+    if (!this.dictionary || Date.now() - this.dictionary.at >= DICTIONARY_CACHE_MS) {
+      this.building ??= this.buildDictionary().finally(() => { this.building = null; });
+      await this.building;
+    }
+    return this.dictionary!.pkg;
+  }
+
+  private async buildDictionary(): Promise<void> {
     const words = await this.db.query(
       `SELECT l.id, l.lemma_cyrillic AS lemma, l.homonym_index, l.lexeme_kind AS kind, l.part_of_speech AS pos,
               l.stress_positions AS stress, l.grammar_note,
@@ -68,8 +83,8 @@ export class LearnContentService {
     const version = createHash("sha256").update(JSON.stringify(words)).digest("hex").slice(0, 16);
     const pkg = { version, generated_at: new Date().toISOString(), words };
     const json = Buffer.from(JSON.stringify(pkg));
-    this.dictionary = { at: Date.now(), pkg, body: { version, json, gzip: gzipSync(json, { level: 6 }) } };
-    return pkg;
+    // Сжатие — в пуле потоков zlib: десятки мегабайт не блокируют остальные запросы.
+    this.dictionary = { at: Date.now(), pkg, body: { version, json, gzip: await gzipAsync(json, { level: 6 }) } };
   }
 
   /** Тот же пакет — готовыми байтами (сжатие считается один раз на версию, а не на каждый запрос). */
