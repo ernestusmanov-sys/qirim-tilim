@@ -54,9 +54,10 @@ export class LearnContentService {
               coalesce((SELECT jsonb_agg(jsonb_build_object('text', v.text, 'kind', v.variant_kind,
                           'source', (SELECT s.title FROM src.sources s WHERE s.id = v.attribution_source_id)) ORDER BY v.text)
                 FROM lang.lexeme_variants v WHERE v.lexeme_id = l.id AND v.review_status = 'approved'), '[]') AS variants,
-              coalesce((SELECT jsonb_agg(DISTINCT s.title) FROM lang.attestations a JOIN src.sources s ON s.id = a.source_id
-                WHERE a.lexeme_id = l.id
-                   OR a.sense_id IN (SELECT id FROM lang.senses WHERE lexeme_id = l.id)), '[]') AS sources
+              coalesce((SELECT jsonb_agg(DISTINCT s.title) FROM (
+                  SELECT a.source_id FROM lang.attestations a WHERE a.lexeme_id = l.id
+                  UNION SELECT a.source_id FROM lang.attestations a JOIN lang.senses se ON se.id = a.sense_id WHERE se.lexeme_id = l.id
+                ) x JOIN src.sources s ON s.id = x.source_id), '[]') AS sources
        FROM lang.lexemes l
        WHERE l.language = 'kt' AND l.review_status = 'approved'
          AND EXISTS (SELECT 1 FROM lang.senses se WHERE se.lexeme_id = l.id AND se.review_status = 'approved')
