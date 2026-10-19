@@ -2,14 +2,14 @@
   "expo": {
     "name": "Qırım Tilim",
     "slug": "qirim-tilim",
-    "version": "0.2.2",
+    "version": "0.2.3",
     "scheme": "qirimtilim",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "android": {
       "package": "org.qirimtilim.app",
-      "versionCode": 4,
+      "versionCode": 5,
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",
