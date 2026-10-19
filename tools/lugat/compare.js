@@ -11,6 +11,7 @@
 // Текст статей не правится: в пакет идёт текст источника как есть.
 const { Client } = require(process.env.PG_MODULE);
 const { DatabaseSync } = require("node:sqlite");
+const { stripUk } = require("./strip-uk");
 const fs = require("fs");
 const path = require("path");
 const [, , URL, SQLITE, OUT] = process.argv;
@@ -68,6 +69,8 @@ const bodyKey = (b) => (b || "").normalize("NFD").replace(/\u0301/g, "").normali
          WHERE s.title = $1 AND f.edition_role = 'primary' AND e.entry_kind = 'dictionary_entry'
            AND e.parse_status <> 'duplicate' AND e.headword_raw IS NOT NULL
          ORDER BY f.original_name, e.ordinal`, [p.title]);
+      // Украинская часть печатной редакции КРУ — не нужна (владелец 2026-10-19; в dictionary.db она тоже убрана).
+      for (const e of rows) e.body = stripUk(e.body);
       const lugat = lite.prepare(p.lugat).all();
       const key = (h) => `${headKey(h)}|${homonym(h)}`;
       const byL = new Map();
