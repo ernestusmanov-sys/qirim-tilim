@@ -45,19 +45,25 @@ export default function Course() {
         {snapshot.levels.map((lv) => (
           <View key={lv.code} style={{ gap: 12 }}>
             <Text style={{ fontSize: 13, letterSpacing: 1, color: t.accent, fontWeight: "700" }}>{lv.code}{lv.title && lv.title !== lv.code ? ` · ${lv.title}` : ""}</Text>
-            {lv.sections.map((sc) => sc.topics.map((tp) => {
-              const done = tp.lessons.filter((l) => statuses.get(l.id) === "completed").length;
-              return (
-                <Card key={`${sc.title}/${tp.title}`}>
-                  <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                    <Text style={{ fontSize: 17, fontWeight: "700", color: t.text, flex: 1 }}>{tp.title}</Text>
-                    <Text style={{ color: t.muted, fontVariant: ["tabular-nums"] }}>{done} из {tp.lessons.length}</Text>
-                  </View>
-                  {!!tp.goal && <Body muted>{tp.goal}</Body>}
-                  {tp.lessons.map((l, i) => <LessonRow key={l.id} n={i + 1} title={l.title} status={statuses.get(l.id) ?? "locked"} onPress={() => open(l.id)} />)}
-                </Card>
-              );
-            }))}
+            {lv.sections.map((sc) => (
+              <View key={sc.title} style={{ gap: 12 }}>
+                {/* Раздел («Первые слова», «Ступень 1», «Темы») — заголовком, чтобы список курса читался по частям. */}
+                <Text accessibilityRole="header" style={{ fontSize: 20, fontWeight: "700", color: t.text, marginTop: 4 }}>{sc.title}</Text>
+                {sc.topics.map((tp) => {
+                  const done = tp.lessons.filter((l) => statuses.get(l.id) === "completed").length;
+                  return (
+                    <Card key={`${sc.title}/${tp.title}`}>
+                      <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
+                        <Text style={{ fontSize: 17, fontWeight: "700", color: t.text, flex: 1 }}>{tp.title}</Text>
+                        <Text style={{ color: t.muted, fontVariant: ["tabular-nums"] }}>{done} из {tp.lessons.length}</Text>
+                      </View>
+                      {!!tp.goal && <Body muted>{tp.goal}</Body>}
+                      {tp.lessons.map((l, i) => <LessonRow key={l.id} n={i + 1} title={l.title} status={statuses.get(l.id) ?? "locked"} onPress={() => open(l.id)} />)}
+                    </Card>
+                  );
+                })}
+              </View>
+            ))}
           </View>
         ))}
         {data.syncError && <Notice>{data.syncError}</Notice>}

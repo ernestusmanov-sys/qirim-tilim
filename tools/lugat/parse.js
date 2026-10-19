@@ -88,7 +88,16 @@ function takeLead(text, acc) {
     if (!s.startsWith("(")) return s;
     let end, inner;
     const vh = VARIANT_HEAD.exec(s);
-    if (vh && !/^\s*\)/.test(s.slice(vh[0].length)) && variantList(vh[1])) {
+    // Незакрытой скобка считается, только если закрывающей нет вовсе: список вариантов из нескольких слов
+    // («(диал. тынъламыкъ, къулакъ салмакъ) слушать», «(уст. москов, прост. къазакъ) русский») — закрытая
+    // скобка, иначе перевод за ней пропадал (949 статей без значений до 2026-10-19).
+    // Закрывающая может найтись далеко и чужая — «а)» в «… къардашы а) родной брат моего отца»: если
+    // внутри «скобки» уже идут отрезки статьи через «;» и это не список вариантов, скобка не закрыта.
+    // Признак — «~» (примеры статьи) или длинный кусок; «(диал. Аве; эва) воздух» — обычная закрытая скобка.
+    const close = closeParen(s);
+    const inside = close < 0 ? "" : s.slice(1, close);
+    const unclosed = close < 0 || ((inside.includes("~") || (inside.length > 120 && inside.includes(";"))) && !variantList(norm(inside)));
+    if (vh && unclosed && !/^\s*\)/.test(s.slice(vh[0].length)) && variantList(vh[1])) {
       inner = vh[1]; end = vh[0].length - 1;
       acc.issues.push("unclosed_paren_fixed");
     } else {
@@ -196,8 +205,9 @@ function parseSense(text, entry) {
     if (/^(<>|–|-|«|“|"|„)/.test(seg) || /^в сост\. терм\./.test(seg)) break;
     let { labels, rest } = takeLabels(seg);
     rest = rest.replace(/^\d\)\s*/, "");
-    const gov = /^((?:[а-яё]+\?,?\s*)+)/.exec(rest);   // «кимден?, неден? сетовать»
-    if (gov) { sense.government_kt.push(gov[1].trim().replace(/,$/, "")); rest = rest.slice(gov[0].length); }
+    // «кимден?, неден? сетовать», «Къайда?, Не ерде? (диал. арамакъ) искать» — управление, затем варианты в скобках.
+    const gov = /^((?:[а-яё]+(?:\s[а-яё]+)?\?,?\s*)+)/i.exec(rest);
+    if (gov) { sense.government_kt.push(gov[1].trim().replace(/,$/, "")); rest = takeLead(rest.slice(gov[0].length), acc); }
     const parts = splitTop(rest, " / ");
     if (parts.length > 1) sawUk = true;
     const items = splitTop(parts[0], ",");

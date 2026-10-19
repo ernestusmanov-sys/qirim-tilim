@@ -2,7 +2,6 @@ import { router } from "expo-router";
 import { useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { flatten } from "@/lib/course";
 import { useData } from "@/lib/data";
 import { Body, Button, Title } from "@/ui/kit";
 import { useTheme } from "@/ui/theme";
@@ -47,9 +46,9 @@ export default function Onboarding() {
         await data.record({ kind: "setting", field, value });
       }
       void data.sync();
-      const first = data.snapshot ? flatten(data.snapshot).find((l) => level !== "A1" || l.level === "A1") : null;
-      // Курс ещё качается — на вкладку «Курс»: урок откроется оттуда, когда курс скачается.
-      router.replace(first ? { pathname: "/lesson/[id]", params: { id: first.id } } : "/course");
+      // После знакомства — список уроков курса, урок ученик выбирает сам (решение владельца 2026-10-19:
+      // «при запуске должен появиться список уроков в курсе, а не сразу какой-то непонятный урок»).
+      router.replace("/course");
     } catch (e) {
       setError(`Не удалось сохранить: ${e instanceof Error ? e.message : String(e)}. Попробуйте ещё раз.`);
     } finally {
