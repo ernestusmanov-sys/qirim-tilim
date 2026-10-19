@@ -12,9 +12,13 @@
 const { Client } = require(process.env.PG_MODULE);
 const { DatabaseSync } = require("node:sqlite");
 const { stripUk } = require("./strip-uk");
+const { expandKt, expandRu } = require("./tilde");
 const fs = require("fs");
 const path = require("path");
 const [, , URL, SQLITE, OUT] = process.argv;
+// Основы русских заглавий печатной редакции (ru-stems.js) — если файл лежит рядом с пакетом сверки.
+let RU_STEMS = {};
+try { RU_STEMS = JSON.parse(fs.readFileSync(path.join(OUT, "ru-stems.json"), "utf8")); } catch { /* без него — по окончанию */ }
 
 const PAIRS = [
   { part: "ct", title: "Крымскотатарско-русско-украинский словарь", lugat: "SELECT id, crimean_tatar AS head, russian AS body FROM words WHERE entry_lang = 'ct'" },
@@ -70,7 +74,8 @@ const bodyKey = (b) => (b || "").normalize("NFD").replace(/\u0301/g, "").normali
            AND e.parse_status <> 'duplicate' AND e.headword_raw IS NOT NULL
          ORDER BY f.original_name, e.ordinal`, [p.title]);
       // Украинская часть печатной редакции КРУ — не нужна (владелец 2026-10-19; в dictionary.db она тоже убрана).
-      for (const e of rows) e.body = stripUk(e.body);
+      // И тильда «~» — полным словом, как в dictionary.db (tilde.js).
+      for (const e of rows) e.body = p.part === "ru" ? expandRu(e.head, stripUk(e.body), RU_STEMS) : expandKt(e.head, stripUk(e.body));
       const lugat = lite.prepare(p.lugat).all();
       const key = (h) => `${headKey(h)}|${homonym(h)}`;
       const byL = new Map();
