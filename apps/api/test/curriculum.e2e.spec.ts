@@ -163,7 +163,15 @@ describe("план ступеней", () => {
     const cards = (await one("SELECT count(*)::int AS n FROM content.lesson_blocks WHERE lesson_id = $1 AND block_type = 'word_card'", [lesson.id])).n;
     const exercises = (await one("SELECT count(*)::int AS n FROM content.exercises WHERE lesson_id = $1", [lesson.id])).n;
     expect(cards).toBe(3);
-    expect(exercises).toBe(7);          // 3 «выбрать перевод» + 3 «ввести перевод» + «сопоставить»
+    expect(exercises).toBe(4);          // 3 «напишите по-крымскотатарски» + «соедините слово и перевод»
+    // Порядок урока, как в самоучителе: слова списком → карточки → запись → соединить
+    const order = (await db.query(
+      `SELECT b.block_type, e.exercise_type FROM content.lesson_blocks b LEFT JOIN content.exercises e ON e.id = b.exercise_id
+       WHERE b.lesson_id = $1 ORDER BY b."order"`, [lesson.id])).rows.map((x) => x.exercise_type ?? x.block_type);
+    expect(order).toEqual(["table", "word_card", "word_card", "word_card", "type_answer", "type_answer", "type_answer", "match"]);
+    const table = (await one("SELECT props FROM content.lesson_blocks WHERE lesson_id = $1 AND block_type = 'table'", [lesson.id])).props;
+    expect(table.columns).toEqual(["Слово", "Перевод"]);
+    expect(table.rows).toHaveLength(3);
     expect((await http().post("/admin/curriculum/tiers/1/lesson-drafts").set(as("author"))).body).toMatchObject({ lessons: 0 });   // слова уже в уроке
     expect((await http().post("/admin/curriculum/tiers/4/lesson-drafts").set(as("author"))).status).toBe(400);
   });

@@ -4,9 +4,10 @@
 // то, в переводах которого есть русское заглавие темы, иначе первое. 10–30 слов: самые частые (lang.word_frequency).
 // Своих крымскотатарских текстов нет (раздел 42 ТЗ).
 //
-//   PG_MODULE=apps/api/node_modules/pg node tools/lessons/thematic.js <api> <staff.env> <db темы> <db словаря> [--publish]
+//   PG_MODULE=apps/api/node_modules/pg node tools/lessons/thematic.js <api> <staff.env> <db темы> <db словаря> [--publish | --draft]
 // <db темы> — база, где загружен тематический словарь (src.*); <db словаря> — база того же API.
-// Уроки отправляются на проверку; --publish (только стенд): проверяющий проверяет, владелец публикует релиз.
+// Уроки отправляются на проверку; --publish (только стенд): проверяющий проверяет, владелец публикует релиз;
+// --draft: остаются черновиками — дальше фразы (add-phrases.js), потом проверка.
 const { Client } = require(process.env.PG_MODULE);
 const fs = require("fs");
 const [, , API, ENV, THEMES_DB, DICT_DB, FLAG] = process.argv;
@@ -105,9 +106,23 @@ const clean = (s) => s.replace(/\([^()]*\)/g, " ").replace(/[«»"]/g, "").repla
     const have = (sec.topics ?? []).find((x) => x.title === l.title);
     const topic = have ?? await call(author, "POST", "/admin/course/topics", { section_id: sec.id, title: l.title, goal: l.goal });
     const lesson = await call(author, "POST", "/admin/course/lessons", { topic_id: topic.id, title: l.title, goal: l.goal });
-    for (const c of l.cards) await call(author, "POST", `/admin/lessons/${lesson.id}/blocks`, { block_type: "word_card", props: { lexeme_id: c.lexeme_id, sense_id: c.sense_id } });
-    const made = (await call(author, "POST", `/admin/lessons/${lesson.id}/exercises/from-words`, {})).created;
-    await call(author, "POST", `/admin/lessons/${lesson.id}/submit`, { note: "По тематическому словарю С. М. Усеинова, Э. Бекирова (2011)" });
+    // Порядок урока — как в самоучителе (владелец 2026-10-19; curriculum.service wordLesson): слова списком,
+    // карточки, «напишите по-крымскотатарски», «соедините слово и перевод»; фразы — tools/lessons/add-phrases.js.
+    const add = (block_type, props) => call(author, "POST", `/admin/lessons/${lesson.id}/blocks`, { block_type, props });
+    const exercise = async (exercise_type, title, config) => {
+      const e = await call(author, "POST", `/admin/lessons/${lesson.id}/exercises`, { exercise_type });
+      await call(author, "PATCH", `/admin/exercises/${e.id}`, { title, config });
+    };
+    await add("table", { columns: ["Слово", "Перевод"], rows: l.cards.map((c) => [c.lemma, (c.ru ?? "").split(", ").slice(0, 3).join(", ")]) });
+    for (const c of l.cards) await add("word_card", { lexeme_id: c.lexeme_id, sense_id: c.sense_id });
+    const word = (c) => ({ lexeme_id: c.lexeme_id, sense_id: c.sense_id });
+    for (const c of l.cards) await exercise("type_answer", "Напишите по-крымскотатарски", { direction: "ru_to_kt", word: word(c), answers: [] });
+    let made = l.cards.length;
+    for (let i = 0; i + 3 <= l.cards.length; i += 8) {
+      await exercise("match", "Соедините слово и перевод", { pairs: l.cards.slice(i, i + 8).map(word) });
+      made++;
+    }
+    if (FLAG !== "--draft") await call(author, "POST", `/admin/lessons/${lesson.id}/submit`, { note: "По тематическому словарю С. М. Усеинова, Э. Бекирова (2011)" });
     ids.push(lesson.id);
     console.log(`«${l.title}»: слов ${l.cards.length}, упражнений ${made}`);
   }

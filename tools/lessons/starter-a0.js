@@ -123,7 +123,7 @@ const login = async (who) => (await call(null, "POST", "/auth/staff/login", { em
     for (const [lemma, ru] of l.words) {
       const r = await resolve(lemma, ru);
       report.push(`${l.title} | ${lemma} — ${ru} | ${r ? `${r.homonym_index ? `омоним ${r.homonym_index}; ` : ""}в словаре: ${r.ru}` : "в словаре нет значения с этим переводом — карточки нет"}`);
-      if (r) l.cards.push(r);
+      if (r) l.cards.push({ ...r, lemma, book_ru: ru });   // в списке слов урока — перевод из книги
     }
   }
   await db.end();
@@ -142,14 +142,25 @@ const login = async (who) => (await call(null, "POST", "/auth/staff/login", { em
   for (const l of LESSONS) {
     const lesson = await call(author, "POST", "/admin/course/lessons", { topic_id: topicIds[l.topic], title: l.title, goal: l.goal });
     const add = (block_type, props) => call(author, "POST", `/admin/lessons/${lesson.id}/blocks`, { block_type, props });
+    // Порядок урока (владелец 2026-10-19, как в самоучителе): пояснение; слова урока списком; карточки;
+    // «напишите по-крымскотатарски»; «соедините слово и перевод»; фразы из книги (диалоги, примеры); перевод фраз.
     await add("text", { ru: l.text, source: src(l.theme) });
+    const exercise = async (exercise_type, title, config) => {
+      const e = await call(author, "POST", `/admin/lessons/${lesson.id}/exercises`, { exercise_type });
+      await call(author, "PATCH", `/admin/exercises/${e.id}`, { title, config });
+    };
+    let made = 0;
+    if (l.cards.length) {
+      await add("table", { columns: ["Слово", "Перевод"], rows: l.cards.map((c) => [c.lemma, c.book_ru]), source: src(l.theme) });
+      for (const c of l.cards) await add("word_card", { lexeme_id: c.lexeme_id, sense_id: c.sense_id });
+      const word = (c) => ({ lexeme_id: c.lexeme_id, sense_id: c.sense_id });
+      for (const c of l.cards) { await exercise("type_answer", "Напишите по-крымскотатарски", { direction: "ru_to_kt", word: word(c), answers: [] }); made++; }
+      if (l.cards.length >= 3) { await exercise("match", "Соедините слово и перевод", { pairs: l.cards.slice(0, 8).map(word) }); made++; }
+    }
     for (const b of l.blocks) {
       if (b.type === "dialogue") await add("dialogue", { turns: b.turns, source: b.source ?? src(l.theme) });
       else await add("example", { items: b.items, source: b.source ?? src(l.theme) });
     }
-    for (const c of l.cards) await add("word_card", { lexeme_id: c.lexeme_id, sense_id: c.sense_id });
-    let made = 0;
-    if (l.cards.length) made += (await call(author, "POST", `/admin/lessons/${lesson.id}/exercises/from-words`, {})).created;
     for (const [ru, answers] of l.translate ?? []) {
       const e = await call(author, "POST", `/admin/lessons/${lesson.id}/exercises`, { exercise_type: "translate" });
       await call(author, "PATCH", `/admin/exercises/${e.id}`, { title: "Переведите на крымскотатарский",

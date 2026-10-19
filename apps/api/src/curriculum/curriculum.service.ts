@@ -218,12 +218,44 @@ export class CurriculumService {
         const n = Math.floor(i / size) + 1;
         const title = list.length > size ? `${topicTitle} (${n})` : topicTitle;
         const lesson = await this.course.createLesson(topicId, title, `Могу узнать и назвать: ${part.map((w) => w.lemma).join(", ")}`, actor);
-        for (const w of part) await this.lessons.addBlock(lesson.id, "word_card", { lexeme_id: w.lexeme_id, sense_id: w.sense_id }, undefined, actor);
-        await this.exercises.fromWords(lesson.id, actor);
+        await this.wordLesson(lesson.id, part, actor);
         lessons++;
       }
     }
     return { lessons, words: words.length, waiting };
+  }
+
+  /**
+   * Урок слов — в одном порядке, как в самоучителе С. М. Усеинова (решение владельца 2026-10-19):
+   * 1) слова урока списком — прочитать; 2) каждое слово карточкой; 3) заучивание с записью — «напишите
+   * по-крымскотатарски» на каждое слово; 4) соединить слово и перевод. Фразы со словами (5) добавляются
+   * следующим блоком — из статей словаря (tools/lessons/kru-phrases.js) или из книги.
+   */
+  async wordLesson(lessonId: string, words: { lexeme_id: string; sense_id: string }[], actor: Actor) {
+    const rows = await this.db.query<{ lexeme_id: string; lemma: string; ru: string | null }>(
+      `SELECT l.id AS lexeme_id, l.lemma_cyrillic AS lemma,
+              (SELECT string_agg(t.text, ', ' ORDER BY (t.kind = 'primary') DESC, t.text) FROM (
+                 SELECT t.text, t.kind FROM lang.translations t WHERE t.sense_id = w.sense_id AND t.language = 'ru'
+                   AND t.review_status = 'approved' AND t.kind IN ('primary', 'accepted')
+                 ORDER BY (t.kind = 'primary') DESC LIMIT 3) t) AS ru
+       FROM jsonb_to_recordset($1::jsonb) AS w(lexeme_id uuid, sense_id uuid) JOIN lang.lexemes l ON l.id = w.lexeme_id`,
+      [JSON.stringify(words)]);
+    const byId = new Map(rows.map((r) => [r.lexeme_id, r]));
+    await this.lessons.addBlock(lessonId, "table", {
+      columns: ["Слово", "Перевод"],
+      rows: words.map((w) => [byId.get(w.lexeme_id)?.lemma ?? "", byId.get(w.lexeme_id)?.ru ?? ""]),
+    }, undefined, actor);
+    for (const w of words) await this.lessons.addBlock(lessonId, "word_card", { lexeme_id: w.lexeme_id, sense_id: w.sense_id }, undefined, actor);
+    for (const w of words) {
+      await this.exercises.create(lessonId, "type_answer", { direction: "ru_to_kt", word: { lexeme_id: w.lexeme_id, sense_id: w.sense_id }, answers: [] },
+        "Напишите по-крымскотатарски", undefined, actor);
+    }
+    for (let i = 0; i < words.length; i += 8) {
+      const pairs = words.slice(i, i + 8);
+      if (pairs.length < 3) break;
+      await this.exercises.create(lessonId, "match", { pairs: pairs.map((w) => ({ lexeme_id: w.lexeme_id, sense_id: w.sense_id })) },
+        "Соедините слово и перевод", undefined, actor);
+    }
   }
 
   private async audit(c: PoolClient, actor: Actor, action: string, id: string | null, detail: unknown) {

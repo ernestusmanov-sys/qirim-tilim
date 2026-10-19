@@ -95,7 +95,7 @@ const bodyKey = (b) => (b || "").normalize("NFD").replace(/\u0301/g, "").normali
         const lb = new Set(ls.map((w) => bodyKey(w.body)));
         for (const e of es) {
           if (lb.has(bodyKey(e.body))) bump(e.head, "same");
-          else { differ.push({ head: e.head, body: e.body, file: e.file, location: e.location, lugat: ls.map((w) => ({ id: w.id, head: w.head, body: w.body })) }); bump(e.head, "differ"); }
+          else { differ.push({ head: e.head, body: e.body, ...forLugat(e.head, e.body), file: e.file, location: e.location, lugat: ls.map((w) => ({ id: w.id, head: w.head, body: w.body })) }); bump(e.head, "differ"); }
         }
       }
       for (const [k, ws] of byL) if (!byP.has(k) && !looseP.has(k.split("|")[0])) for (const w of ws) { onlyLugat.push({ id: w.id, head: w.head, body: w.body }); bump(w.head, "only_lugat"); }
