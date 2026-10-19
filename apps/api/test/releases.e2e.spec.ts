@@ -164,6 +164,18 @@ describe("публикация", () => {
     expect((await http().get("/admin/releases").set(as("author"))).body.map((x: { version: number }) => x.version)).toEqual([2, 1]);
   });
 
+  it("перестановка урока — изменение курса: его можно опубликовать; вернули на место — публиковать нечего", async () => {
+    const card = (await http().get(`/admin/lessons/${ids["Прощание"]}`).set(as("author"))).body;
+    const topicId = card.topic_id ?? card.lesson?.topic_id;
+    expect(topicId).toBeTruthy();
+    const move = (position: number) => http().post(`/admin/course/lessons/${ids["Прощание"]}/move`).set(as("author")).send({ topic_id: topicId, position });
+    expect((await move(0)).status).toBe(200);
+    expect((await preview()).diff).toEqual({ added: [], changed: [], removed: [], reordered: true });
+    expect((await move(1)).status).toBe(200);
+    expect((await preview()).diff).toEqual({ added: [], changed: [], removed: [] });
+    expect((await http().post("/admin/releases").set(as("owner")).send({})).status).toBe(409);
+  });
+
   it("правка урока после релиза: релиз прежний, урок — черновик и уйдёт из следующего", async () => {
     const card = (await http().get(`/admin/lessons/${ids["Прощание"]}`).set(as("author"))).body;
     await http().patch(`/admin/lesson-blocks/${card.blocks[0].id}`).set(as("author")).send({ props: { items: [{ kt: "Сагълыкънен къалынъыз!", ru: "До свидания!" }] } });

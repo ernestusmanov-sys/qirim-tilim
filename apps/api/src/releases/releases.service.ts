@@ -7,6 +7,8 @@ import { BlockType, parseProps } from "../lessons/blocks";
 import { mediaProblems, MediaRow } from "../media/media.service";
 
 /** Блоки, которых ученик пока не увидит: медиа без файла (шаг 5), тест и повторение (этап 6). */
+/** Ключ отпечатка структуры курса в content.releases.lesson_hashes (рядом с отпечатками уроков). */
+const STRUCTURE_KEY = "__structure";
 const MEDIA = ["image", "audio", "video"];
 const LATER = ["test", "review"];
 
@@ -55,7 +57,7 @@ export class ReleasesService {
     if (actor.role !== "owner") throw new ForbiddenException("Публикует только владелец");
     const built = await this.build();
     if (!built.lessons.some((l) => l.verdict === "included")) throw new ConflictException("В релиз нечего включить: нет ни одного готового урока");
-    if (built.previous && !built.diff.added.length && !built.diff.changed.length && !built.diff.removed.length) {
+    if (built.previous && !built.diff.added.length && !built.diff.changed.length && !built.diff.removed.length && !built.diff.reordered) {
       throw new ConflictException(`Релиз ${built.previous.version} уже совпадает с этим — публиковать нечего`);
     }
     return this.db.tx(actor.id, async (c) => {
@@ -67,7 +69,8 @@ export class ReleasesService {
       const { rows: [r] } = await c.query(
         `INSERT INTO content.releases(course_id, version, snapshot, published_by, note, summary, lesson_hashes)
          VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id, version, published_at`,
-        [built.course_id, v, JSON.stringify({ ...built.snapshot, version: v }), actor.id, note, JSON.stringify(summary), JSON.stringify(built.hashes)]);
+        [built.course_id, v, JSON.stringify({ ...built.snapshot, version: v }), actor.id, note, JSON.stringify(summary),
+         JSON.stringify({ ...built.hashes, [STRUCTURE_KEY]: built.structure })]);
       // Файлы релиза становятся доступны ученику (GET /media/:id) — с первого релиза, где они есть.
       await c.query("UPDATE content.media SET first_published_at = now() WHERE id = ANY($1::uuid[]) AND first_published_at IS NULL", [built.media]);
       await c.query(
@@ -210,17 +213,26 @@ export class ReleasesService {
     };
     const [previous] = await this.db.query<{ version: number; lesson_hashes: Record<string, string>; published_at: string }>(
       "SELECT version, lesson_hashes, published_at FROM content.releases WHERE course_id = $1 ORDER BY version DESC LIMIT 1", [course.id]);
-    const prev = previous?.lesson_hashes ?? {};
+    const { [STRUCTURE_KEY]: prevStructure, ...prev } = previous?.lesson_hashes ?? {};
     const title = (id: string) => out.find((x) => x.id === id)?.title ?? id;
-    const diff = {
-      added: Object.keys(hashes).filter((id) => !prev[id]).map(title),
+    // Порядок и состав курса (уровни, разделы, темы, уроки по порядку): перестановка темы — тоже изменение
+    // курса, хотя ни один урок не поменялся (2026-10-19: «Ступень 1» по порядку черновика не публиковалась).
+    const structure = createHash("sha256").update(JSON.stringify(snapshot.levels.map((lv) => [lv.code, lv.title,
+      lv.sections.map((s) => [s.title, s.topics.map((t) => [t.title, t.goal, (t.lessons as { id: string }[]).map((x) => x.id)])])]))).digest("hex");
+    const added = Object.keys(hashes).filter((id) => !prev[id]).map(title);
+    const removed = Object.keys(prev).filter((id) => !hashes[id]).map(title);
+    // «Порядок изменился» — только когда состав уроков тот же: добавление и удаление и так видны.
+    const reordered = !!previous && prevStructure !== structure && !added.length && !removed.length;
+    const diff: { added: string[]; changed: string[]; removed: string[]; reordered?: true } = {
+      added,
       changed: Object.keys(hashes).filter((id) => prev[id] && prev[id] !== hashes[id]).map(title),
-      removed: Object.keys(prev).filter((id) => !hashes[id]).map(title),
+      removed,
+      ...(reordered && { reordered: true as const }),
     };
     const counts = { included: out.filter((x) => x.verdict === "included").length, held: out.filter((x) => x.verdict === "held").length,
       skipped: out.filter((x) => x.verdict === "skipped").length };
     return { course_id: course.id, lessons: out, counts, diff, next_version: (previous?.version ?? 0) + 1,
-      previous: previous ? { version: previous.version, published_at: previous.published_at } : null, snapshot, hashes,
+      previous: previous ? { version: previous.version, published_at: previous.published_at } : null, snapshot, hashes, structure,
       media: [...usedMedia] };
   }
 }

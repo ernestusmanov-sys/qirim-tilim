@@ -27,7 +27,7 @@ function Publish({ session }: { session: Session }) {
   const [msg, setMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const owner = session.user.role === "owner";
   const p = preview.data;
-  const nothingNew = p && p.previous && !p.diff.added.length && !p.diff.changed.length && !p.diff.removed.length;
+  const nothingNew = p && p.previous && !p.diff.added.length && !p.diff.changed.length && !p.diff.removed.length && !p.diff.reordered;
 
   async function publish() {
     setBusy(true);
@@ -90,6 +90,7 @@ function Publish({ session }: { session: Session }) {
                 <dt>Новые</dt><dd>{p.diff.added.join(", ") || "—"}</dd>
                 <dt>Изменены</dt><dd>{p.diff.changed.join(", ") || "—"}</dd>
                 <dt>Уберутся</dt><dd>{p.diff.removed.join(", ") || "—"}</dd>
+                {p.diff.reordered && <><dt>Порядок</dt><dd>изменился порядок или названия разделов и тем</dd></>}
               </dl>
             )}
             {owner && (

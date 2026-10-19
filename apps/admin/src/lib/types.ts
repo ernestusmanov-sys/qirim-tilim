@@ -570,7 +570,8 @@ export interface ReleasePreview {
   course_id: string;
   lessons: Array<{ id: string; title: string; path: string; status: LessonStatus; verdict: "included" | "held" | "skipped"; reasons: string[]; omitted: number }>;
   counts: { included: number; held: number; skipped: number };
-  diff: { added: string[]; changed: string[]; removed: string[] };
+  /** reordered — состав уроков тот же, но изменился порядок или названия разделов и тем. */
+  diff: { added: string[]; changed: string[]; removed: string[]; reordered?: true };
   next_version: number;
   previous: { version: number; published_at: string } | null;
 }
