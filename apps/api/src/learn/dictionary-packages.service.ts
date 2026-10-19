@@ -124,7 +124,12 @@ export class DictionaryPackages implements OnModuleInit, OnModuleDestroy {
                   UNION SELECT a.source_id FROM lang.attestations a JOIN lang.senses se ON se.id = a.sense_id WHERE se.lexeme_id = l.id
                 ) x JOIN src.sources s ON s.id = x.source_id), '[]'))
               ORDER BY l.lemma_cyrillic, l.homonym_index NULLS FIRST, l.id), '[]')::text AS j
-         FROM lang.lexemes l WHERE l.id = ANY($1::uuid[])`, [ids.slice(i, i + CHUNK)]);
+         FROM lang.lexemes l WHERE l.id = ANY($1::uuid[])
+           -- условие публикации ещё раз: слово могли снять с утверждения между запросами
+           AND l.language = 'kt' AND l.review_status = 'approved'
+           AND (EXISTS (SELECT 1 FROM lang.senses se WHERE se.lexeme_id = l.id AND se.review_status = 'approved')
+                OR EXISTS (SELECT 1 FROM lang.attestations a JOIN src.sources s ON s.id = a.source_id
+                           WHERE a.lexeme_id = l.id AND a.source_entry_id IS NOT NULL AND s.redistribution_allowed))`, [ids.slice(i, i + CHUNK)]);
       if (j.length > 2) parts.push(j.slice(1, -1));   // без [ ]: части склеиваются в один массив
     }
     const words = `[${parts.join(",")}]`;
