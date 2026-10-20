@@ -50,13 +50,13 @@ describe("qirim_api — роль API", () => {
     await expect(api.query(sql)).rejects.toMatchObject(sql.startsWith("ALTER") || sql.startsWith("DROP") ? notOwner : denied);
   });
 
-  it("а утвердить даже от своего имени нельзя без сотрудника-проверяющего — барьер 0005 по-прежнему стоит", async () => {
+  it("утверждённое слово API пишет от имени любого сотрудника — барьер 0005 снят (0032)", async () => {
     await api.query("BEGIN");
     try {
       await api.query("SELECT set_config('app.actor_type', 'human', true), set_config('app.actor_id', $1, true)", [fx.users.author.id]);
-      await expect(api.query(
-        "INSERT INTO lang.lexemes(language, lemma_cyrillic, lexeme_kind, review_status) VALUES ('kt', 'роль', 'word', 'approved')"))
-        .rejects.toMatchObject(denied);
+      const r = await api.query(
+        "INSERT INTO lang.lexemes(language, lemma_cyrillic, lexeme_kind, review_status) VALUES ('kt', 'роль', 'word', 'approved')");
+      expect(r.rowCount).toBe(1);
     } finally {
       await api.query("ROLLBACK");
     }

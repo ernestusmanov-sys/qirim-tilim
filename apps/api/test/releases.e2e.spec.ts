@@ -11,7 +11,7 @@ import { Fixture, PASSWORD, seed, TEST_API_URL, TEST_URL } from "./fixtures";
 process.env.DATABASE_URL = TEST_URL;
 process.env.API_DATABASE_URL = TEST_API_URL;
 
-/** Проверка урока и публикация курса (этап 4, шаг 4). */
+/** Готовность урока и публикация курса (этап 4, шаг 4; без проверяющего — 0032, решение владельца 2026-10-19). */
 let app: INestApplication;
 let fx: Fixture;
 let db: Client;
@@ -74,40 +74,13 @@ afterAll(async () => {
 });
 
 describe("проверка урока", () => {
-  it("на проверку: незаполненный блок не пускает; неутверждённое слово — пускает", async () => {
+  it("«готово»: незаполненный блок не пускает; неутверждённое слово — пускает; сразу «проверено»", async () => {
     const bad = await act("author", ids["Пустой"], "submit");
     expect(bad.status).toBe(409);
     expect(bad.body.message).toMatch(/не заполнен/);
-    expect((await act("author", ids["Приветствие"], "submit")).body).toEqual({ status: "in_review" });
+    expect((await act("author", ids["Приветствие"], "submit")).body).toEqual({ status: "reviewed" });
     expect((await act("author", ids["Приветствие"], "submit")).status).toBe(409);
     expect((await act("author", ids["Прощание"], "submit")).status).toBe(200);
-  });
-
-  it("проверяет проверяющий или владелец — и не тот, кто составлял урок (четыре глаза)", async () => {
-    expect((await act("author", ids["Приветствие"], "approve")).status).toBe(403);
-    expect((await act("editor", ids["Приветствие"], "approve")).status).toBe(403);
-    const own = await act("owner", ids["Прощание"], "approve");
-    expect(own.status).toBe(403);
-    expect(own.body.message).toMatch(/составляли вы/);
-    const card = (await http().get(`/admin/lessons/${ids["Прощание"]}`).set(as("owner"))).body;
-    expect(card.can).toMatchObject({ approve: false, own_edit: true });
-    expect((await act("reviewer", ids["Прощание"], "approve")).body).toEqual({ status: "reviewed" });
-    expect((await act("owner", ids["Приветствие"], "approve", { note: "проверено" })).body).toEqual({ status: "reviewed" });
-  });
-
-  it("в базе «проверено» не поставит ни автор, ни тот, кто правил урок", async () => {
-    const owner = (await one("SELECT id FROM learn.users WHERE email = 'owner@qirim.test'")).id;
-    // [кто, какой урок]: автор — свой «Семья» (и роль не та); владелец — «Прощание», который правил сам.
-    for (const [who, lesson] of [[fx.users.author.id, ids["Семья"]], [owner, ids["Прощание"]]]) {
-      await db.query("BEGIN");
-      try {
-        await db.query("SELECT set_config('app.actor_type', 'human', true), set_config('app.actor_id', $1, true)", [who]);
-        await db.query("UPDATE content.lessons SET status = 'in_review' WHERE id = $1", [lesson]);
-        await expect(db.query("UPDATE content.lessons SET status = 'reviewed' WHERE id = $1", [lesson])).rejects.toMatchObject({ code: "42501" });
-      } finally {
-        await db.query("ROLLBACK");
-      }
-    }
   });
 
   it("вернуть — только с комментарием; история проверки", async () => {
@@ -117,6 +90,7 @@ describe("проверка урока", () => {
     const card = (await http().get(`/admin/lessons/${ids["Семья"]}`).set(as("author"))).body;
     expect(card.reviews.map((r: { action: string; note: string | null }) => [r.action, r.note])).toEqual([["submit", null], ["return", "добавьте карточки слов"]]);
     expect(card.can).toMatchObject({ submit: true, approve: false });
+    expect(await one("SELECT status FROM content.lessons WHERE id = $1", [ids["Прощание"]])).toEqual({ status: "reviewed" });
   });
 });
 
@@ -188,7 +162,6 @@ describe("публикация", () => {
     const g = (await http().post("/admin/grammar").set(as("author")).send({ title: "Вежливое обращение на «вы»" })).body.id;
     await block("author", ids["Семья"], "rule", { grammar_topic_id: g });
     await act("author", ids["Семья"], "submit");
-    await act("reviewer", ids["Семья"], "approve");
     expect((await one("SELECT status FROM content.lessons WHERE id = $1", [ids["Семья"]])).status).toBe("reviewed");
     const res = await http().patch(`/admin/grammar/${g}`).set(as("author")).send({ title: "Обращение на «вы»", explanation_md: "", examples: [] });
     expect(res.body).toEqual({ changed: 1, lessons_back_to_draft: 1 });
@@ -199,31 +172,6 @@ describe("публикация", () => {
     const j = (await http().get("/admin/journal?period=all").set(as("author"))).body.items as Array<{ action: string; target: string }>;
     const acts = j.map((x) => `${x.action}:${x.target}`);
     expect(acts).toEqual(expect.arrayContaining(["release_published:Релиз 2", "release_published:Релиз 1",
-      "lesson_reviewed:Прощание", "lesson_returned:Семья", "lesson_submitted:Приветствие"]));
-  });
-
-  it("четыре глаза: автор исходного урока не проверяет копию; автор темы грамматики не проверяет урок с ней", async () => {
-    // Владелец составил «Прощание»; копию делает автор — владелец всё равно составитель копии.
-    const copy = (await http().post(`/admin/course/lessons/${ids["Прощание"]}/copy`).set(as("author"))).body.id;
-    await act("author", copy, "submit");
-    const byOwner = await act("owner", copy, "approve");
-    expect(byOwner.status).toBe(403);
-    expect(byOwner.body.message).toMatch(/составляли вы/);
-    // Тему грамматики пишет владелец, урок с ней — автор.
-    const g = (await http().post("/admin/grammar").set(as("owner")).send({ title: "Слова приветствия",
-      examples: [{ kt: "Хош кельдинъ(из)!", ru: "Добро пожаловать!" }] })).body.id;
-    const lesson = (await http().post("/admin/course/lessons").set(as("author")).send({
-      topic_id: (await one("SELECT topic_id FROM content.lessons WHERE id = $1", [ids["Прощание"]])).topic_id, title: "С правилом" })).body.id;
-    await block("author", lesson, "rule", { grammar_topic_id: g });
-    await act("author", lesson, "submit");
-    expect((await act("owner", lesson, "approve")).status).toBe(403);
-    // В базе — то же: функция составителей видит владельца в обоих уроках.
-    const owner = (await one("SELECT id FROM learn.users WHERE email = 'owner@qirim.test'")).id;
-    for (const l of [copy, lesson]) {
-      expect((await db.query("SELECT content.lesson_editors($1) AS id", [l])).rows.map((r) => r.id)).toContain(owner);
-    }
-    // Проверяющий не составлял ни то, ни другое — проверяет.
-    expect((await act("reviewer", copy, "approve")).status).toBe(200);
-    expect((await act("reviewer", lesson, "approve")).status).toBe(200);
+      "lesson_submitted:Прощание", "lesson_returned:Семья", "lesson_submitted:Приветствие"]));
   });
 });

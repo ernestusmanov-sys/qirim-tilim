@@ -5,9 +5,9 @@
 //
 // 1. lang.word_frequency — заменяется целиком; lang.lexemes.frequency_rank — по тексту леммы.
 // 2. content.vocab_plan — заполняется, только если пуст (или --reseed: убирает предложенное, утверждённое не трогает;
-//    --reseed-all — только стенд: убирает всё):
+//    --reseed-all — убирает всё; решение владельца 2026-10-19 — и на основной базе):
 //    ступень 1 — черновик первых 100 (группы = темы), ступени 2–6 — по частотности до 300/600/1000/2000/5000.
-//    Всё — «предложено»: утверждает владелец (решение 2026-10-18; барьер в базе).
+//    Всё — «предложено»: утверждает владелец (решение 2026-10-18).
 // --kru (2026-10-19, по замечанию владельца «эр — каждый, а в словаре эркес»): по разбору КРУ (teachable.js)
 //    в план не идут слова без годного значения (только отсылка, говор, устаревшее), а у слова выбираются
 //    омоним и значение — первое годное. Без --kru — как раньше: первый омоним, первое значение.
@@ -111,9 +111,6 @@ function posGroup(entries) {
   const c = new Client({ connectionString: URL, ssl: /localhost/.test(URL) ? false : { rejectUnauthorized: true } });
   await c.connect();
   try {
-    if (FLAG === "--reseed-all" && !/test/.test((await c.query("SELECT current_database() AS d")).rows[0].d)) {
-      throw new Error("--reseed-all — только для стенда (база *test*)");
-    }
     await c.query("BEGIN");
     const [owner] = (await c.query("SELECT id FROM learn.users WHERE role = 'owner' ORDER BY created_at LIMIT 1")).rows;
     if (owner) await c.query("SELECT set_config('app.actor_type','human',true), set_config('app.actor_id',$1,true)", [owner.id]);

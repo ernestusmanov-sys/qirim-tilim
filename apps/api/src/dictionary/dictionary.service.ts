@@ -3,7 +3,6 @@ import { PoolClient } from "pg";
 import { Actor } from "../auth/auth.guard";
 import { DICT_APPROVE, DICT_EDIT, DICT_VERIFY } from "../auth/roles";
 import { DbService } from "../db/db.service";
-import { ConflictsService } from "../conflicts/conflicts.service";
 import { DictListQueryInput, EditInput, ReviewInput } from "./dictionary.schemas";
 import { moveLexemeStatus } from "./lexeme-status";
 
@@ -49,7 +48,6 @@ interface LexemeRow {
 export class DictionaryService {
   constructor(
     @Inject(DbService) private readonly db: DbService,
-    @Inject(ConflictsService) private readonly conflicts: ConflictsService,
   ) {}
 
   // ------------------------------------------------------------------ чтение
@@ -246,7 +244,8 @@ export class DictionaryService {
    * Правка слова редактором: переводы, пометы, управление, порядок значений, объединение значений,
    * варианты — одной транзакцией, ревизия на каждую изменённую строку. Свидетельства источников не
    * теряются: удалённый перевод отдаёт их своему значению, влитое значение — значению-приёмнику,
-   * удалённый вариант — слову. После правки слово и всё в нём снова «импортировано» (ждёт проверяющего).
+   * удалённый вариант — слову. Словари владельца достоверны (решение владельца 2026-10-19): правка сразу
+   * утверждена — без проверяющего и без очереди расхождений.
    */
   async edit(id: string, input: EditInput, actor: Actor) {
     if (!DICT_EDIT.includes(actor.role)) throw new ForbiddenException("Правит редактор");
@@ -316,7 +315,7 @@ export class DictionaryService {
         if (!s.id) {
           const { rows: [n] } = await c.query(
             `INSERT INTO lang.senses(lexeme_id, sense_order, government_ru, labels_raw, review_status)
-             VALUES ($1, $2, $3, $4, 'imported') RETURNING *`, [id, order, gov, labels]);
+             VALUES ($1, $2, $3, $4, 'approved') RETURNING *`, [id, order, gov, labels]);
           await rev("lang.senses", n.id, null, n);
           senseIds.push(n.id);
           continue;
@@ -339,7 +338,7 @@ export class DictionaryService {
         for (const t of s.translations) {
           if (!t.id) {
             const { rows: [n] } = await c.query(
-              `INSERT INTO lang.translations(sense_id, language, text, kind, review_status) VALUES ($1, 'ru', $2, $3, 'imported') RETURNING *`,
+              `INSERT INTO lang.translations(sense_id, language, text, kind, review_status) VALUES ($1, 'ru', $2, $3, 'approved') RETURNING *`,
               [senseIds[i], t.text, t.kind]);
             await rev("lang.translations", n.id, null, n);
             continue;
@@ -370,7 +369,7 @@ export class DictionaryService {
       for (const v of input.variants) {
         if (!v.id) {
           const { rows: [n] } = await c.query(
-            "INSERT INTO lang.lexeme_variants(lexeme_id, text, variant_kind, review_status) VALUES ($1, $2, $3, 'imported') RETURNING *",
+            "INSERT INTO lang.lexeme_variants(lexeme_id, text, variant_kind, review_status) VALUES ($1, $2, $3, 'approved') RETURNING *",
             [id, v.text, v.kind]);
           await rev("lang.lexeme_variants", n.id, null, n);
           continue;
@@ -389,18 +388,16 @@ export class DictionaryService {
 
       if (!changed) return { changed: 0, status: lx.review_status };
 
-      // ---- статус: правка любого проверенного, утверждённого или возвращённого — снова к проверяющему
-      await moveLexemeStatus(c, id, ["needs_review", "verified", "approved"], "imported", actor);
+      // ---- статус: всё в слове — «утверждено» (решение владельца 2026-10-19)
+      await moveLexemeStatus(c, id, ["draft", "imported", "needs_review", "verified"], "approved", actor);
       await c.query("UPDATE lang.lexemes SET updated_at = now() WHERE id = $1", [id]);
-      // Правка могла убрать повтор или написать перевод, которого нет в источниках (шаг 3).
-      await this.conflicts.detect(c, id, actor);
       await c.query(
         "INSERT INTO lang.review_actions(lexeme_id, action, note, actor_id) VALUES ($1, 'edit', $2, $3)",
         [id, input.note?.trim() || null, actor.id]);
       await c.query(
         `INSERT INTO ops.admin_audit(actor_id, action, target_table, target_id, detail) VALUES ($1, 'dictionary.edit', 'lang.lexemes', $2, $3)`,
         [actor.id, id, JSON.stringify({ lemma: lx.lemma, from: lx.review_status, changed })]);
-      return { changed, status: "imported" };
+      return { changed, status: "approved" };
     });
   }
 

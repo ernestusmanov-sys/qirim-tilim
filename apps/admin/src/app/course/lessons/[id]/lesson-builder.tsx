@@ -75,7 +75,7 @@ function Builder({ session }: { session: Session }) {
       <div className={styles.crumbs}><Link href={back}>Курс</Link> › {l.level} › {l.section} › {l.topic} › {l.title}</div>
       {flash && <div className={`alert alert-${flash.kind}`} role="status">{flash.text}</div>}
       {l.status !== "draft" && canWrite && (
-        <div className="alert alert-warn">Урок {l.status === "reviewed" ? "проверен" : "на проверке"}: любая правка блоков вернёт его в черновик — потом снова на проверку.</div>
+        <div className="alert alert-warn">Урок {l.status === "reviewed" ? "готов" : "на проверке"}: любая правка блоков вернёт его в черновик — потом снова «Готово».</div>
       )}
 
       <div className={styles.grid}>
@@ -227,7 +227,7 @@ function LearnerPreview({ l }: { l: LessonDetail }) {
   );
 }
 
-const REVIEW_LABELS = { submit: "Отправлено на проверку", approve: "Проверено", return: "Возвращено автору" } as const;
+const REVIEW_LABELS = { submit: "Готово", approve: "Проверено", return: "Возвращено в черновик" } as const;
 
 /** Проверка урока (шаг 4): кнопки по правам и статусу, комментарий, история. */
 function ReviewPanel({ l, onDone }: { l: LessonDetail; onDone: (text: string) => void }) {
@@ -254,11 +254,11 @@ function ReviewPanel({ l, onDone }: { l: LessonDetail; onDone: (text: string) =>
 
   return (
     <div className={`panel ${styles.pad} ${styles.meta}`}>
-      <h2 className={styles.blockH}>Проверка урока</h2>
-      {l.status === "draft" && !can?.submit && blocking.length > 0 && <span className="hint">Чтобы отправить на проверку, заполните блоки из списка выше.</span>}
+      <h2 className={styles.blockH}>Готовность урока</h2>
+      {l.status === "draft" && !can?.submit && blocking.length > 0 && <span className="hint">Чтобы отметить урок готовым, заполните блоки из списка выше.</span>}
       {l.status === "in_review" && can?.own_edit && <div className="alert alert-warn">Этот урок составляли вы — проверить его должен другой человек (четыре глаза).</div>}
       {l.status === "in_review" && !can?.approve && !can?.own_edit && <span className="hint">Урок на проверке — его проверяет проверяющий или владелец.</span>}
-      {l.status === "reviewed" && <span className="hint">Урок проверен и войдёт в следующий релиз, если все его слова утверждены.</span>}
+      {l.status === "reviewed" && <span className="hint">Урок готов и войдёт в следующий релиз.</span>}
       {any && (
         <label className={styles.f}>Комментарий {can?.return ? <span className="hint">обязателен, если возвращаете</span> : <span className="hint">необязательно</span>}
           <textarea className="field" rows={2} value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)}
@@ -267,9 +267,9 @@ function ReviewPanel({ l, onDone }: { l: LessonDetail; onDone: (text: string) =>
       )}
       {error && <div className="alert alert-error" role="alert">{error}</div>}
       <div className={styles.btns}>
-        {can?.submit && <button type="button" className="btn btn-primary" disabled={busy} onClick={() => go("submit", "Отправлено на проверку.")}>Отправить на проверку</button>}
+        {can?.submit && <button type="button" className="btn btn-primary" disabled={busy} onClick={() => go("submit", "Готово. Урок войдёт в следующий релиз.")}>Готово</button>}
         {can?.approve && <button type="button" className="btn btn-ok" disabled={busy} onClick={() => go("approve", "Проверено. Урок войдёт в релиз, когда все его слова утвердят.")}>Проверено</button>}
-        {can?.return && <button type="button" className="btn btn-warn" disabled={busy || !note.trim()} onClick={() => go("return", "Возвращено автору.")}>Вернуть автору</button>}
+        {can?.return && <button type="button" className="btn btn-warn" disabled={busy || !note.trim()} onClick={() => go("return", "Возвращено в черновик.")}>В черновик</button>}
       </div>
       {l.reviews.length > 0 && (
         <ul className={styles.history}>

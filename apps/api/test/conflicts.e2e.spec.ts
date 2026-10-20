@@ -64,6 +64,8 @@ afterAll(async () => {
   await app?.close();
 });
 
+// Правка редактора больше не открывает расхождений: словари владельца достоверны, правка сразу
+// утверждена (0032, решение владельца 2026-10-19). Расхождения из очереди разбора — как раньше.
 describe("правила", () => {
   it("unattached: решение очереди с непривязанным свидетельством открывает расхождение", async () => {
     const rows = await conflicts(agyz);
@@ -72,24 +74,6 @@ describe("правила", () => {
     ]);
     const summary = await http().get("/admin/conflicts/summary").set(as("author"));
     expect(summary.body.unattached).toEqual({ open: 1, needs_check: 0 });
-  });
-
-  it("duplicate и changed: правка редактора — повтор и перевод не из источников; убрал — закрылись сами", async () => {
-    const lx = await card(agyz);
-    const body = asInput(lx);
-    body.senses[1].translations.push({ text: "рот" } as never, { text: "ствол" } as never);
-    expect((await edit(agyz, body)).status).toBe(200);
-    const open = (await conflicts(agyz, "open")).map((r) => [r.rule, r.description]);
-    expect(open).toEqual(expect.arrayContaining([
-      ["duplicate", "«рот» в значениях 1 и 2"],
-      ["changed", "«ствол» (значение 2) нет ни в одном источнике"],
-    ]));
-    const after = await card(agyz);
-    const fixed = asInput(after);
-    fixed.senses[1].translations = fixed.senses[1].translations.filter((t) => t.text !== "ствол");
-    expect((await edit(agyz, fixed)).status).toBe(200);
-    const changed = (await conflicts(agyz)).find((r) => r.rule === "changed")!;
-    expect(changed).toMatchObject({ status: "resolved", resolution: "gone" });
   });
 
   it("повторный поиск не плодит дублей", async () => {
@@ -150,39 +134,6 @@ describe("решения", () => {
     expect(t.kind).toBe("extra");
     const att = await one("SELECT e.headword_raw FROM lang.attestations a JOIN src.source_entries e ON e.id = a.source_entry_id WHERE a.translation_id = $1", [t.id]);
     expect(att.headword_raw).toBe("ротов/ой");
-  });
-
-  it("duplicate → оставить в одном значении: из другого перевод убран, свидетельства на месте", async () => {
-    const [d] = (await conflicts(agyz, "open")).filter((x) => x.rule === "duplicate");
-    const lx = await card(agyz);
-    const res = await resolve("editor", d.id, { resolution: "keep_a", sense_id: lx.senses[0].id });
-    expect(res.status).toBe(200);
-    const after = await card(agyz);
-    expect(after.senses[1].translations.map((t) => t.text)).not.toContain("рот");
-    expect(after.senses[0].translations.map((t) => t.text)).toContain("рот");
-  });
-
-  it("решение, меняющее данные, — это правка: проверенное снова к проверяющему, решавший его не проверяет", async () => {
-    const lx = await card(agyz);
-    const body = asInput(lx);
-    body.senses[0].translations.push({ text: "пасть" } as never, { text: "зев" } as never);
-    await edit(agyz, body);
-    const verify = (who: string) => http().post(`/admin/dictionary/lexemes/${agyz}/review`).set(as(who)).send({ action: "verify" });
-    expect((await verify("reviewer")).status).toBe(200);
-    const changed = (await conflicts(agyz, "open")).filter((x) => x.rule === "changed");
-    expect(changed).toHaveLength(2);
-    // Ревью безопасности b27a8df: проверяющий менял данные решением и оставлял слово «проверенным».
-    const byReviewer = await resolve("reviewer", changed[0].id, { resolution: "archaic" });
-    expect(byReviewer.body).toMatchObject({ lexeme_status: "imported", changed: true });
-    const again = await verify("reviewer");
-    expect(again.status).toBe(403);
-    expect(again.body.message).toMatch(/правили вы/);
-    const byEditor = await resolve("editor", changed[1].id, { resolution: "dialect" });
-    expect(byEditor.body).toMatchObject({ lexeme_status: "imported", changed: true });
-    const labels = (await db.query(`SELECT text, usage_label FROM lang.translations WHERE text IN ('пасть', 'зев') ORDER BY text`)).rows;
-    expect(labels.map((r) => r.usage_label).sort()).toEqual(["диал.", "уст."]);
-    const edits = await one("SELECT count(*)::int AS n FROM lang.review_actions WHERE lexeme_id = $1 AND action = 'edit' AND note LIKE 'Расхождение:%'", [agyz]);
-    expect(edits.n).toBe(4);   // и два прежних решения с изменением: «ротовой» добавлен, повтор «рот» снят
   });
 
   it("решение без изменения данных статус не трогает и правкой не считается", async () => {

@@ -78,7 +78,7 @@ export class LessonsService {
     const editors = (await this.db.query<{ id: string }>("SELECT content.lesson_editors($1) AS id", [id])).map((r) => r.id);
     const blocking = checks.filter((c) => BLOCKS_SUBMIT.includes(c.kind));
     const can = actor ? {
-      submit: WRITE.includes(actor.role) && lesson.status === "draft" && blocking.length === 0,
+      submit: WRITE.includes(actor.role) && lesson.status !== "reviewed" && blocking.length === 0,
       approve: REVIEW.includes(actor.role) && lesson.status === "in_review" && !editors.includes(actor.id),
       return: REVIEW.includes(actor.role) && ["in_review", "reviewed"].includes(lesson.status),
       own_edit: editors.includes(actor.id),
@@ -88,14 +88,17 @@ export class LessonsService {
 
   // ------------------------------------------------------------------ проверка урока (шаг 4)
 
-  /** На проверку — автор, редактор, владелец; незаполненные блоки и битые ссылки не пускают. */
+  /**
+   * Урок готов — автор, редактор, владелец; незаполненные блоки и битые ссылки не пускают. Без отдельного
+   * проверяющего (решение владельца 2026-10-19): готовый урок сразу «проверено» и входит в следующий релиз.
+   */
   async submit(id: string, note: string | null, actor: Actor) {
-    if (!WRITE.includes(actor.role)) throw new ForbiddenException("Отправляет на проверку автор, редактор или владелец");
+    if (!WRITE.includes(actor.role)) throw new ForbiddenException("Отмечает урок готовым автор, редактор или владелец");
     const l = await this.get(id);
-    if (l.status !== "draft") throw new ConflictException("Урок уже на проверке или проверен");
+    if (l.status === "reviewed") throw new ConflictException("Урок уже готов");
     const blocking = l.checks.filter((c) => BLOCKS_SUBMIT.includes(c.kind));
     if (blocking.length) throw new ConflictException(blocking[0].text);
-    return this.setStatus(id, "draft", "in_review", "submit", note, actor);
+    return this.setStatus(id, ["draft", "in_review"], "reviewed", "submit", note, actor);
   }
 
   /** «Проверено» — проверяющий или владелец, не правивший урок (четыре глаза; барьер 0017). */

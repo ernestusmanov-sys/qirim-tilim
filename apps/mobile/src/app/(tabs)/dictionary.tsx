@@ -47,7 +47,7 @@ export default function Dictionary() {
           autoCapitalize="none" autoCorrect={false} clearButtonMode="while-editing" accessibilityLabel="Поиск в словаре"
           style={{ minHeight: 48, borderWidth: 1, borderColor: t.border, borderRadius: 12, paddingHorizontal: 14, fontSize: 17, color: t.text, backgroundColor: t.card }} />
         {!q && <Body muted>{hits.length ? "Избранное" : data.dictionaryWords ? `${data.dictionaryWords} слов на телефоне. Избранные слова появятся здесь.` : "Словарь ещё не скачан — нужен интернет."}</Body>}
-        {!!q && !hits.length && <Body muted>Ничего не нашлось. В словаре приложения — только проверенные и утверждённые слова.</Body>}
+        {!!q && !hits.length && <Body muted>Ничего не нашлось.</Body>}
       </View>
       <FlatList data={hits} keyExtractor={(h) => h.id} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 20, gap: 8 }}
         keyboardShouldPersistTaps="handled"
@@ -58,7 +58,8 @@ export default function Dictionary() {
               {withStress(item.word.lemma, item.word.stress)}{item.word.homonym_index ? <Text style={{ fontSize: 13 }}> {item.word.homonym_index}</Text> : null}
             </Text>
             <Text numberOfLines={2} style={{ fontSize: 15, color: t.muted }}>
-              {item.word.senses.map((s) => shownTranslations(s).map((x) => x.text).join(", ") || s.gloss || "").filter(Boolean).join("; ")}
+              {item.word.lang === "ru" ? `рус. · ${item.word.articles?.[0] ?? ""}`
+                : item.word.senses.map((s) => shownTranslations(s).map((x) => x.text).join(", ") || s.gloss || "").filter(Boolean).join("; ")}
             </Text>
           </Pressable>
         )} />

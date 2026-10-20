@@ -4,14 +4,12 @@
 //   PG_MODULE=apps/api/node_modules/pg node tools/lugat/import.js <db-url> lugat.json "D:/новая темка/dictionary.db" [--add-new]
 //
 // Решение владельца 2026-10-18 (09-owner-decisions.md): dictionary.db — КРУ, обработанный владельцем,
-// вычитанный и изданный; это основа словаря во всём проекте. Загрузчик кладёт статьи со статусом
-// «импортировано» и ничего не утверждает: утверждает владелец сам, в «Источниках» — кнопкой
-// «Утвердить источник целиком» (POST /admin/sources/:id/approve-import). Текст статьи хранится
-// дословно в src.source_entries.body_raw.
+// вычитанный и изданный; это основа словаря во всём проекте. Решение владельца 2026-10-19: база Lügat —
+// 100% достоверная, статьи загружаются сразу «утверждено», без проверки и без расхождений (миграция 0032).
+// Текст статьи хранится дословно в src.source_entries.body_raw. Русско-крымскотатарская часть — import-ru.js.
 //
-// Ничего не удаляет. Слово, которое уже есть в базе (из очереди разбора), получает значения из КРУ,
-// а расхождение уходит редактору (lang.conflicts). Две статьи КРУ с одним заглавием — одно слово,
-// значения обеих, и тоже расхождение редактору. Повторный запуск отказывается: импорт уже есть.
+// Ничего не удаляет. Слово, которое уже есть в базе, получает значения из КРУ. Две статьи КРУ с одним
+// заглавием — одно слово, значения обеих. Повторный запуск отказывается: импорт уже есть.
 // --add-new — дозагрузка: только статьи dictionary.db (words.id), которых среди уже загруженных нет, — например,
 // 1 587 статей КТ→РУ, восстановленных в Lügat 2026-10-18 (sync/restore_kt_entries.py). Загруженное не трогает.
 const { Client } = require(process.env.PG_MODULE);
@@ -44,17 +42,21 @@ async function bulk(c, sql, rows) {
 
     // ---------------------------------------------------------------- источник, файл, пакет импорта
     let [source] = (await c.query(
-      "SELECT id FROM src.sources WHERE kind = 'secondary_db' OR title LIKE 'dictionary.db%' OR title LIKE '%(dictionary.db%' ORDER BY created_at LIMIT 1")).rows;
+      `SELECT id FROM src.sources WHERE (kind = 'secondary_db' OR title LIKE 'dictionary.db%' OR title LIKE '%(dictionary.db%')
+         AND direction <> 'ru_to_kt' ORDER BY created_at LIMIT 1`)).rows;
     const sourceFields = ["Крымскотатарско-русско-украинский словарь (dictionary.db, редакция владельца)", NOTE];
     if (source) {
       await c.query(
         `UPDATE src.sources SET title = $2, kind = 'owner_dictionary', content_type = 'general_dictionary',
-                languages = '{kt,ru,uk}', imported_languages = '{kt,ru,uk}', notes = $3
+                languages = '{kt,ru,uk}', imported_languages = '{kt,ru,uk}', notes = $3,
+                source_role = 'primary', rights_status = 'granted', redistribution_allowed = true
          WHERE id = $1`, [source.id, ...sourceFields]);
     } else {
       [source] = (await c.query(
-        `INSERT INTO src.sources(title, kind, direction, content_type, languages, imported_languages, notes)
-         VALUES ($1, 'owner_dictionary', 'multilingual', 'general_dictionary', '{kt,ru,uk}', '{kt,ru,uk}', $2) RETURNING id`, sourceFields)).rows;
+        `INSERT INTO src.sources(title, kind, direction, content_type, languages, imported_languages, notes, source_role,
+                                 rights_status, redistribution_allowed)
+         VALUES ($1, 'owner_dictionary', 'multilingual', 'general_dictionary', '{kt,ru,uk}', '{kt,ru,uk}', $2, 'primary', 'granted', true)
+         RETURNING id`, sourceFields)).rows;
     }
     const done = (await c.query("SELECT count(*)::int AS n FROM lang.attestations WHERE source_id = $1", [source.id])).rows[0].n;
     if (done && !ADD_NEW) throw new Error(`КРУ из dictionary.db уже импортирован (${done} записей о происхождении) — повторно не загружаю (дозагрузка новых статей: --add-new)`);
@@ -110,15 +112,9 @@ async function bulk(c, sql, rows) {
        SELECT id, '${batch.id}', ordinal, headword_raw, body_raw, '[]', '[]', 'auto_parsed', 'dictionary_entry', location, section, parsed
        FROM jsonb_to_recordset($1::jsonb) AS x(id uuid, ordinal int, headword_raw text, body_raw text, location text, section text, parsed jsonb)`, seRows);
 
-    const lexRows = [], senseRows = [], trRows = [], varRows = [], attRows = [], conflictRows = [];
+    const lexRows = [], senseRows = [], trRows = [], varRows = [], attRows = [];
     for (const l of lex.values()) {
       if (!l.existing) lexRows.push({ id: l.id, lemma: l.lemma, kind: l.kind, homonym_index: l.homonym_index, grammar_note: l.grammar });
-      else conflictRows.push({ lexeme_id: l.id, description:
-        `Слово уже было в работе (статус «${l.existing.review_status}», разбор из очереди). Добавлены значения из КРУ dictionary.db; ` +
-        "решить, оставить ли прежние значения." });
-      if (l.entries.length > 1) conflictRows.push({ lexeme_id: l.id, description:
-        `В dictionary.db ${l.entries.length} статьи с этим заглавием (${l.entries.map((e) => `«${e.headword_raw}»`).join(", ")}); ` +
-        "значения сведены в одно слово — проверить, не омонимы ли это." });
       const seenVar = new Set([l.lemma]);
       for (const e of l.entries) {
         attRows.push({ lexeme_id: l.id, sense_id: null, variant_id: null, se: e.se_id });
@@ -148,20 +144,20 @@ async function bulk(c, sql, rows) {
 
     stats.lexemes_new = await bulk(c,
       `INSERT INTO lang.lexemes(id, language, lemma_cyrillic, lexeme_kind, homonym_index, grammar_note, review_status)
-       SELECT id, 'kt', lemma, kind, homonym_index, grammar_note, 'imported'
+       SELECT id, 'kt', lemma, kind, homonym_index, grammar_note, 'approved'
        FROM jsonb_to_recordset($1::jsonb) AS x(id uuid, lemma text, kind text, homonym_index int, grammar_note text)`, lexRows);
     stats.lexemes_existing = [...lex.values()].filter((l) => l.existing).length;
     stats.senses = await bulk(c,
       `INSERT INTO lang.senses(id, lexeme_id, sense_order, gloss_ru, labels_raw, government_kt, review_status)
-       SELECT id, lexeme_id, sense_order, gloss_ru, nullif(ARRAY(SELECT jsonb_array_elements_text(labels_raw)), '{}'), government_kt, 'imported'
+       SELECT id, lexeme_id, sense_order, gloss_ru, nullif(ARRAY(SELECT jsonb_array_elements_text(labels_raw)), '{}'), government_kt, 'approved'
        FROM jsonb_to_recordset($1::jsonb) AS x(id uuid, lexeme_id uuid, sense_order int, gloss_ru text, labels_raw jsonb, government_kt text)`, senseRows);
     stats.translations = await bulk(c,
       `INSERT INTO lang.translations(sense_id, language, text, kind, usage_label, review_status)
-       SELECT sense_id, language, text, kind, usage_label, 'imported'
+       SELECT sense_id, language, text, kind, usage_label, 'approved'
        FROM jsonb_to_recordset($1::jsonb) AS x(sense_id uuid, language text, text text, kind text, usage_label text)`, trRows);
     stats.variants = await bulk(c,
       `INSERT INTO lang.lexeme_variants(id, lexeme_id, text, variant_kind, review_status)
-       SELECT id, lexeme_id, text, kind, 'imported'
+       SELECT id, lexeme_id, text, kind, 'approved'
        FROM jsonb_to_recordset($1::jsonb) AS x(id uuid, lexeme_id uuid, text text, kind text)`, varRows);
     stats.attestations = await bulk(c,
       `INSERT INTO lang.attestations(source_id, source_entry_id, lexeme_id, sense_id, variant_id, attestation_kind, edition_role)
@@ -197,14 +193,11 @@ async function bulk(c, sql, rows) {
     }
     stats.relations = await bulk(c,
       `INSERT INTO lang.lexeme_relations(from_lexeme_id, to_lexeme_id, relation, relation_raw, review_status)
-       SELECT "from", "to", relation, raw, 'imported'
+       SELECT "from", "to", relation, raw, 'approved'
        FROM jsonb_to_recordset($1::jsonb) AS x("from" uuid, "to" uuid, relation text, raw text)
        ON CONFLICT DO NOTHING`, relRows);
     stats.relations_unresolved = unresolved;
 
-    stats.conflicts = await bulk(c,
-      `INSERT INTO lang.conflicts(lexeme_id, description) SELECT lexeme_id, description
-       FROM jsonb_to_recordset($1::jsonb) AS x(lexeme_id uuid, description text)`, conflictRows);
     await c.query("UPDATE src.import_batches SET summary = $2 WHERE id = $1", [batch.id, JSON.stringify(stats)]);
     await c.query("COMMIT");
     console.log(JSON.stringify(stats));

@@ -82,51 +82,23 @@ describe("план ступеней", () => {
     expect((await http().patch(`/admin/curriculum/words/${ids.planBala}`).set(as("author")).send({ sense_id: ids.evSense })).status).toBe(400);
   });
 
-  it("утверждает только владелец — API и барьер базы", async () => {
+  it("утверждает только владелец (API; барьер базы снят — 0032)", async () => {
     expect((await http().post("/admin/curriculum/approve").set(as("author")).send({ ids: [ids.planBala] })).status).toBe(403);
     expect((await http().post("/admin/curriculum/approve").set(as("editor")).send({ ids: [ids.planBala] })).status).toBe(403);
-    // В обход API: от qirim_api с редактором в роли утверждающего — отказ базы.
-    const api = new Client({ connectionString: TEST_API_URL });
-    await api.connect();
-    try {
-      await api.query("BEGIN");
-      await api.query("SELECT set_config('app.actor_type','human',true), set_config('app.actor_id',$1,true)", [fx.users.editor.id]);
-      await expect(api.query("UPDATE content.vocab_plan SET status = 'approved', decided_by = $2 WHERE id = $1", [ids.planBala, fx.users.editor.id]))
-        .rejects.toMatchObject({ code: "42501" });
-      await api.query("ROLLBACK");
-    } finally {
-      await api.end();
-    }
     const r = await http().post("/admin/curriculum/approve").set(as("owner")).send({ ids: [ids.planBala] });
     expect(r.body).toEqual({ approved: 1, skipped: 0 });
     expect((await one("SELECT status, decided_by FROM content.vocab_plan WHERE id = $1", [ids.planBala]))).toEqual({ status: "approved", decided_by: ids.owner });
   });
 
-  it("утверждённое меняет только владелец: статус, ступень, значение; тему — все; барьер базы — тоже", async () => {
+  it("утверждённое меняет только владелец: статус, ступень, значение; тему — все (API)", async () => {
     expect((await http().patch(`/admin/curriculum/words/${ids.planBala}`).set(as("editor")).send({ status: "removed" })).status).toBe(403);
     expect((await http().patch(`/admin/curriculum/words/${ids.planBala}`).set(as("editor")).send({ status: "proposed" })).status).toBe(403);
     expect((await http().patch(`/admin/curriculum/words/${ids.planBala}`).set(as("author")).send({ tier: 2 })).status).toBe(403);
     expect((await http().patch(`/admin/curriculum/words/${ids.planBala}`).set(as("author")).send({ topic: "Семья и дом" })).status).toBe(200);
     expect((await one("SELECT status, topic FROM content.vocab_plan WHERE id = $1", [ids.planBala]))).toEqual({ status: "approved", topic: "Семья и дом" });
-    // В обход API: редактор снимает утверждение — отказ базы.
-    const api = new Client({ connectionString: TEST_API_URL });
-    await api.connect();
-    try {
-      await api.query("BEGIN");
-      await api.query("SELECT set_config('app.actor_type','human',true), set_config('app.actor_id',$1,true)", [fx.users.editor.id]);
-      await expect(api.query("UPDATE content.vocab_plan SET status = 'proposed' WHERE id = $1", [ids.planBala])).rejects.toMatchObject({ code: "42501" });
-      await api.query("ROLLBACK");
-      await api.query("BEGIN");
-      await api.query("SELECT set_config('app.actor_type','human',true), set_config('app.actor_id',$1,true)", [fx.users.editor.id]);
-      await expect(api.query("UPDATE content.vocab_plan SET tier = 3 WHERE id = $1", [ids.planBala])).rejects.toMatchObject({ code: "42501" });
-      await api.query("ROLLBACK");
-    } finally {
-      await api.end();
-    }
-    // Владелец переносит в другую ступень — слово снова «предложено», его утверждают заново.
+    // Владелец переносит в другую ступень — слово остаётся утверждённым (0032: без повторного утверждения).
     await http().patch(`/admin/curriculum/words/${ids.planBala}`).set(as("owner")).send({ tier: 2 });
-    expect((await one("SELECT status, tier, decided_by FROM content.vocab_plan WHERE id = $1", [ids.planBala]))).toEqual({ status: "proposed", tier: 2, decided_by: null });
-    await http().post("/admin/curriculum/approve").set(as("owner")).send({ ids: [ids.planBala] });
+    expect((await one("SELECT status, tier FROM content.vocab_plan WHERE id = $1", [ids.planBala]))).toEqual({ status: "approved", tier: 2 });
     expect((await http().patch(`/admin/curriculum/words/${ids.planBala}`).set(as("owner")).send({ status: "removed" })).status).toBe(200);
   });
 

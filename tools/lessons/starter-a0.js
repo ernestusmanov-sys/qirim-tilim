@@ -178,11 +178,7 @@ const login = async (who) => (await call(null, "POST", "/auth/staff/login", { em
     const t = fresh.topics.find((x) => x.title === name);
     if (t) await call(author, "POST", `/admin/course/topics/${t.id}/move`, { section_id: section.id, position: i });
   }
-  // Только стенд: проверка и публикация.
-  const reviewer = await login("REVIEWER");
-  for (const id of ids) await call(reviewer, "POST", `/admin/lessons/${id}/approve`, { note: "Стенд" });
-  const owner = await login("OWNER");
-  const rel = await call(owner, "POST", "/admin/releases", { note: "Стенд: 10 стартовых уроков по самоучителю С. М. Усеинова" });
-  console.log("релиз", rel.version, "уроков", rel.lessons, "задержано", rel.held);
+  // «Готово» (submit) сразу делает урок проверенным (0032); релиз публикует владелец — общим релизом курса.
+  console.log(`уроков готово: ${ids.length}`);
   console.log("\n" + report.join("\n"));
 })().catch((e) => { console.error("ОШИБКА:", e.message); process.exitCode = 1; });

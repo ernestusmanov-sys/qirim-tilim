@@ -91,7 +91,7 @@ export default function WordScreen() {
         )}
         {!!word.articles?.length && (
           <Card>
-            <Text style={{ fontWeight: "700", color: t.text }}>Статья словаря</Text>
+            <Text style={{ fontWeight: "700", color: t.text }}>{word.lang === "ru" ? "Русско-крымскотатарский словарь" : "Статья словаря"}</Text>
             {word.articles.map((a, i) => <Body key={i}>{a}</Body>)}
           </Card>
         )}

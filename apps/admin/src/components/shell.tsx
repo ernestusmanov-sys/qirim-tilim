@@ -8,12 +8,10 @@ import { roleLabel } from "@/lib/labels";
 import { useSession, type Session } from "@/lib/session";
 import styles from "./shell.module.css";
 
-/** Разделы из макета этапа 3. */
+/** Разделы. Очереди и расхождений нет: словари владельца достоверны (решение владельца 2026-10-19). */
 const NAV = [
-  { href: "/", label: "Очередь", ready: true },
   { href: "/dictionary", label: "Словарь", ready: true },
   { href: "/sources", label: "Источники", ready: true },
-  { href: "/conflicts", label: "Расхождения", ready: true },
   { href: "/journal", label: "Журнал решений", ready: true },
   { href: "/curriculum", label: "Программа", ready: true },
   { href: "/course", label: "Курс", ready: true },

@@ -215,6 +215,23 @@ describe("контент для приложения", () => {
     expect(plain.body.version).toBe(gz.body.version);
   });
 
+  it("статья РУ→КТ — в пакете: русское заглавие, lang «ru», текст статьи (решение владельца 2026-10-19)", async () => {
+    await db.query(
+      `UPDATE src.sources SET redistribution_allowed = true WHERE id = (SELECT f.source_id FROM src.source_entries e
+         JOIN src.import_batches b ON b.id = e.import_batch_id JOIN src.source_files f ON f.id = b.source_file_id WHERE e.id = $1)`,
+      [fx.entries.rkRot]);
+    const lx = (await db.query(
+      "INSERT INTO lang.lexemes(language, lemma_cyrillic, lexeme_kind, review_status) VALUES ('ru', 'рот', 'word', 'approved') RETURNING id")).rows[0].id;
+    await db.query(
+      `INSERT INTO lang.attestations(source_id, source_entry_id, lexeme_id, attestation_kind, edition_role)
+       SELECT f.source_id, e.id, $2, 'direct', 'primary' FROM src.source_entries e JOIN src.import_batches b ON b.id = e.import_batch_id
+       JOIN src.source_files f ON f.id = b.source_file_id WHERE e.id = $1`, [fx.entries.rkRot, lx]);
+    await packages.tick({ force: true });
+    const words = (await http().get("/learn/dictionary").set(bearer(token))).body.words as Array<{ lemma: string; lang: string; articles: string[] }>;
+    expect(words.map((w) => [w.lang, w.lemma])).toEqual([["kt", "бала"], ["ru", "рот"]]);
+    expect(words[1].articles).toEqual(["агъыз, (диал. авыз)"]);
+  });
+
   it("версия приложения — без входа", async () => {
     process.env.APP_LATEST_VERSION = "0.1.0";
     expect((await http().get("/app/version")).body).toEqual({ latest: "0.1.0", min_supported: null, apk_url: null });

@@ -90,17 +90,19 @@ export class DictionaryPackages implements OnModuleInit, OnModuleDestroy {
     // Порядок слов — один запрос по id; сами слова — частями, JSON готовит база (текстом): 33 тыс. слов со
     // статьями КРУ объектами в памяти и двойной JSON.stringify не помещались в 512 МБ стенда (2026-10-19,
     // API падал и перезапускался каждую минуту).
+    // Слова КТ→РУ и статьи РУ→КТ (lang.lexemes с language = 'ru', заглавие — русское слово; решение владельца
+    // 2026-10-19: в приложении весь словарь Lügat). Сначала крымскотатарские.
     const ids = (await this.db.query<{ id: string }>(
       `SELECT l.id FROM lang.lexemes l
-       WHERE l.language = 'kt' AND l.review_status = 'approved'
+       WHERE l.review_status = 'approved'
          AND (EXISTS (SELECT 1 FROM lang.senses se WHERE se.lexeme_id = l.id AND se.review_status = 'approved')
               OR EXISTS (SELECT 1 FROM lang.attestations a JOIN src.sources s ON s.id = a.source_id
                          WHERE a.lexeme_id = l.id AND a.source_entry_id IS NOT NULL AND s.redistribution_allowed))
-       ORDER BY l.lemma_cyrillic, l.homonym_index NULLS FIRST, l.id`)).map((r) => r.id);
+       ORDER BY l.language, l.lemma_cyrillic, l.homonym_index NULLS FIRST, l.id`)).map((r) => r.id);
     const parts: string[] = [];
     for (let i = 0; i < ids.length; i += CHUNK) {
       const [{ j }] = await this.db.query<{ j: string }>(
-        `SELECT coalesce(json_agg(json_build_object('id', l.id, 'lemma', l.lemma_cyrillic, 'homonym_index', l.homonym_index,
+        `SELECT coalesce(json_agg(json_build_object('id', l.id, 'lang', l.language, 'lemma', l.lemma_cyrillic, 'homonym_index', l.homonym_index,
               'kind', l.lexeme_kind, 'pos', l.part_of_speech, 'stress', l.stress_positions, 'grammar_note', l.grammar_note,
               'senses', coalesce((SELECT jsonb_agg(jsonb_build_object('id', se.id, 'order', se.sense_order, 'labels', se.labels_raw,
                         'government_ru', se.government_ru, 'gloss', se.gloss_ru,
@@ -123,10 +125,10 @@ export class DictionaryPackages implements OnModuleInit, OnModuleDestroy {
                   SELECT a.source_id FROM lang.attestations a WHERE a.lexeme_id = l.id
                   UNION SELECT a.source_id FROM lang.attestations a JOIN lang.senses se ON se.id = a.sense_id WHERE se.lexeme_id = l.id
                 ) x JOIN src.sources s ON s.id = x.source_id), '[]'))
-              ORDER BY l.lemma_cyrillic, l.homonym_index NULLS FIRST, l.id), '[]')::text AS j
+              ORDER BY l.language, l.lemma_cyrillic, l.homonym_index NULLS FIRST, l.id), '[]')::text AS j
          FROM lang.lexemes l WHERE l.id = ANY($1::uuid[])
            -- условие публикации ещё раз: слово могли снять с утверждения между запросами
-           AND l.language = 'kt' AND l.review_status = 'approved'
+           AND l.review_status = 'approved'
            AND (EXISTS (SELECT 1 FROM lang.senses se WHERE se.lexeme_id = l.id AND se.review_status = 'approved')
                 OR EXISTS (SELECT 1 FROM lang.attestations a JOIN src.sources s ON s.id = a.source_id
                            WHERE a.lexeme_id = l.id AND a.source_entry_id IS NOT NULL AND s.redistribution_allowed))`, [ids.slice(i, i + CHUNK)]);

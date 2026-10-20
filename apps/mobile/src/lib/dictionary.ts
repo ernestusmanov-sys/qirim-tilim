@@ -5,6 +5,8 @@
  */
 
 export interface DictWord {
+  /** «ru» — статья русско-крымскотатарской части (заглавие — русское слово, решение владельца 2026-10-19); нет поля — «kt». */
+  lang?: "kt" | "ru";
   id: string; lemma: string; homonym_index: number | null; kind: string; pos: string | null; stress: number[] | null; grammar_note: string | null;
   senses: Array<{ id: string; order: number; labels: string[] | null; government_ru: string | null; gloss?: string | null;
     translations: Array<{ text: string; kind: string; usage_label: string | null }> }>;
