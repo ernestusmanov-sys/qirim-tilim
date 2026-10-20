@@ -8,11 +8,17 @@
 //   kru-compare.md   — сводка по буквам.
 // Сравниваются: крымскотатарско-русская часть (words.entry_lang = 'ct') ↔ КРУ (основная редакция, «в печать
 // от Эрнеса» 2017); русско-крымскотатарская (entry_lang = 'ru') ↔ Русско-крымскотатарский словарь.
+// С 2026-10-20 (владелец: «сравнение переводов, слов — в Lügat, всё сразу») ещё:
+//   остальные словари архива — орфоэпический, фразеология, речевые единицы, термины, тематический: чего нет
+//   в Lügat и где текст разный (только в Lügat — не считается: эти словари меньше и не обязаны всё покрывать);
+//   «Сверка переводов» (cross.js): КТ→РУ против РУ→КТ внутри Lügat, Lügat против русско-крымскотатарских
+//   словарей архива, повторы перевода в значениях.
 // Текст статей не правится: в пакет идёт текст источника как есть.
 const { Client } = require(process.env.PG_MODULE);
 const { DatabaseSync } = require("node:sqlite");
 const { stripUk } = require("./strip-uk");
 const { expandKt, expandRu } = require("./tilde");
+const { crossCheck } = require("./cross");
 const fs = require("fs");
 const path = require("path");
 const [, , URL, SQLITE, OUT] = process.argv;
@@ -20,11 +26,31 @@ const [, , URL, SQLITE, OUT] = process.argv;
 let RU_STEMS = {};
 try { RU_STEMS = JSON.parse(fs.readFileSync(path.join(OUT, "ru-stems.json"), "utf8")); } catch { /* без него — по окончанию */ }
 
-const PAIRS = [
-  { part: "ct", title: "Крымскотатарско-русско-украинский словарь", lugat: "SELECT id, crimean_tatar AS head, russian AS body FROM words WHERE entry_lang = 'ct'" },
+const LUGAT = {
+  ct: "SELECT id, crimean_tatar AS head, russian AS body FROM words WHERE entry_lang = 'ct'",
   // В рус.→крт. статьях Lügat заглавие лежит в `russian`, текст — в `crimean_tatar` (10-phase0-findings.md, раздел 6).
-  { part: "ru", title: "Русско-крымскотатарский словарь", lugat: "SELECT id, russian AS head, crimean_tatar AS body FROM words WHERE entry_lang = 'ru'" },
+  ru: "SELECT id, russian AS head, crimean_tatar AS body FROM words WHERE entry_lang = 'ru'",
+};
+const ALL = ["missing", "only_lugat", "differ"];
+// part — ключ части в пакете (ct, ru — как раньше: по ним хранятся скрытые строки), side — часть Lügat.
+const PAIRS = [
+  { part: "ct", side: "ct", short: "КРУ 2017", title: "Крымскотатарско-русско-украинский словарь", kinds: ALL },
+  { part: "ru", side: "ru", short: "Рус.-крт.", title: "Русско-крымскотатарский словарь", kinds: ALL },
+  { part: "ct:orth", side: "ct", short: "Орфоэпический", title: "Орфоэпический словарь крымскотатарского языка", kinds: ["missing"],
+    entryKinds: ["orthoepic_entry", "dictionary_entry"] },
+  { part: "ct:phras", side: "ct", short: "Фразеология", title: "Крымскотатарско-русский фразеологический словарь", kinds: ["missing", "differ"],
+    entryKinds: ["phraseology_entry", "dictionary_entry"] },
+  { part: "ct:units", side: "ct", short: "Речевые единицы", title: "Крымскотатарско-русский словарь готовых речевых единиц, не относящихся к фразеологизмам", kinds: ["missing", "differ"] },
+  { part: "ct:math", side: "ct", short: "Математика", title: "«Математика» фени боюнджа къырымтатарджа-русча лугъат", kinds: ["missing", "differ"] },
+  { part: "ct:relig", side: "ct", short: "Религиозные слова", title: "Религиозные слова, связанные с мусульманским вероучением", kinds: ["missing", "differ"] },
+  { part: "ru:term", side: "ru", short: "Терминологический", title: "Терминологический словарь", kinds: ["missing", "differ"] },
+  { part: "ru:econ", side: "ru", short: "Экономические термины", title: "Словарь экономических терминов", kinds: ["missing", "differ"] },
+  { part: "ru:theme", side: "ru", short: "Тематический", title: "Мевзулар боюнджа русча-къырымтатарджа окъув лугъаты (2011)", kinds: ["missing", "differ"] },
 ];
+// Русско-крымскотатарские словари архива — для «Сверки переводов».
+const RU_ARCHIVE = ["Русско-крымскотатарский словарь", "Терминологический словарь", "Мевзулар боюнджа русча-къырымтатарджа окъув лугъаты (2011)"];
+const CROSS_KINDS = [["kt_no_back", "КТ→РУ есть, обратного в РУ→КТ нет"], ["ru_no_back", "РУ→КТ есть, в КТ→РУ нет"],
+  ["archive", "Пара из словарей архива, в Lügat нет"], ["repeat", "Один перевод в двух значениях"]];
 
 /** Ключ заглавия: нижний регистр, без ударения, номера омонима, грамматики и транскрипции; первая форма. */
 function headKey(h) {
@@ -70,13 +96,14 @@ const bodyKey = (b) => (b || "").normalize("NFD").replace(/\u0301/g, "").normali
         `SELECT e.id, e.headword_raw AS head, e.body_raw AS body, e.location, f.original_name AS file, f.covers
          FROM src.source_entries e JOIN src.import_batches b ON b.id = e.import_batch_id
          JOIN src.source_files f ON f.id = b.source_file_id JOIN src.sources s ON s.id = f.source_id
-         WHERE s.title = $1 AND f.edition_role = 'primary' AND e.entry_kind = 'dictionary_entry'
+         WHERE s.title = $1 AND f.edition_role = 'primary' AND e.entry_kind = ANY($2)
            AND e.parse_status <> 'duplicate' AND e.headword_raw IS NOT NULL
-         ORDER BY f.original_name, e.ordinal`, [p.title]);
+         ORDER BY f.original_name, e.ordinal`, [p.title, p.entryKinds ?? ["dictionary_entry"]]);
+      if (!rows.length) { console.log(`${p.part}: «${p.title}» — статей нет, пропускаю`); continue; }
       // Украинская часть печатной редакции КРУ — не нужна (владелец 2026-10-19; в dictionary.db она тоже убрана).
       // И тильда «~» — полным словом, как в dictionary.db (tilde.js).
-      for (const e of rows) e.body = p.part === "ru" ? expandRu(e.head, stripUk(e.body), RU_STEMS) : expandKt(e.head, stripUk(e.body));
-      const lugat = lite.prepare(p.lugat).all();
+      for (const e of rows) e.body = p.side === "ru" ? expandRu(e.head, stripUk(e.body), RU_STEMS) : expandKt(e.head, stripUk(e.body));
+      const lugat = lite.prepare(LUGAT[p.side]).all();
       const key = (h) => `${headKey(h)}|${homonym(h)}`;
       const byL = new Map();
       for (const w of lugat) byL.set(key(w.head), (byL.get(key(w.head)) || []).concat(w));
@@ -98,14 +125,31 @@ const bodyKey = (b) => (b || "").normalize("NFD").replace(/\u0301/g, "").normali
           else { differ.push({ head: e.head, body: e.body, ...forLugat(e.head, e.body), file: e.file, location: e.location, lugat: ls.map((w) => ({ id: w.id, head: w.head, body: w.body })) }); bump(e.head, "differ"); }
         }
       }
-      for (const [k, ws] of byL) if (!byP.has(k) && !looseP.has(k.split("|")[0])) for (const w of ws) { onlyLugat.push({ id: w.id, head: w.head, body: w.body }); bump(w.head, "only_lugat"); }
-      pkg.parts[p.part] = { source: p.title, project_entries: rows.length, lugat_entries: lugat.length, missing, only_lugat: onlyLugat, differ };
-      md.push(`## ${p.part === "ct" ? "Крымскотатарско-русская часть" : "Русско-крымскотатарская часть"} ↔ «${p.title}»\n`,
+      if (p.kinds.includes("only_lugat")) {
+        for (const [k, ws] of byL) if (!byP.has(k) && !looseP.has(k.split("|")[0])) for (const w of ws) { onlyLugat.push({ id: w.id, head: w.head, body: w.body }); bump(w.head, "only_lugat"); }
+      }
+      if (!p.kinds.includes("differ")) differ.length = 0;
+      pkg.parts[p.part] = { side: p.side, title: `${p.side === "ct" ? "КТ → РУ" : "РУ → КТ"} · ${p.short}`, source: p.title, kinds: p.kinds,
+        project_entries: rows.length, lugat_entries: lugat.length, missing, only_lugat: onlyLugat, differ };
+      md.push(`## ${p.side === "ct" ? "Крымскотатарско-русская часть" : "Русско-крымскотатарская часть"} ↔ «${p.title}»\n`,
         `В проекте ${rows.length}, в dictionary.db ${lugat.length}. Нет в dictionary.db: **${missing.length}**; есть только в dictionary.db: ${onlyLugat.length}; ` +
         `заглавие общее, текст разный: ${differ.length}.\n`, "| Буква | нет в dictionary.db | только в dictionary.db | текст разный | совпало |", "|---|---:|---:|---:|---:|",
         ...Object.entries(letters).sort(([a], [b]) => a.localeCompare(b, "ru")).map(([l, v]) => `| ${l} | ${v.missing} | ${v.only_lugat} | ${v.differ} | ${v.same} |`), "");
       console.log(`${p.part}: проект ${rows.length}, Lügat ${lugat.length}; нет в Lügat ${missing.length}, только в Lügat ${onlyLugat.length}, разный текст ${differ.length}`);
     }
+    // ---------------------------------------------------------------- сверка переводов
+    const { rows: arch } = await c.query(
+      `SELECT e.headword_raw AS head, e.body_raw AS body, e.location, s.title AS source
+       FROM src.source_entries e JOIN src.import_batches b ON b.id = e.import_batch_id
+       JOIN src.source_files f ON f.id = b.source_file_id JOIN src.sources s ON s.id = f.source_id
+       WHERE s.title = ANY($1) AND f.edition_role = 'primary' AND e.parse_status <> 'duplicate'
+         AND e.headword_raw IS NOT NULL AND e.body_raw IS NOT NULL`, [RU_ARCHIVE]);
+    for (const a of arch) a.body = expandRu(a.head, stripUk(a.body), RU_STEMS);
+    const cross = crossCheck(lite.prepare(LUGAT.ct).all(), lite.prepare(LUGAT.ru).all(), arch);
+    pkg.parts.cross = { side: "ct", title: "Сверка переводов", source: "Lügat: КТ→РУ ↔ РУ→КТ; словари архива",
+      kinds: CROSS_KINDS.map(([k]) => k), kind_titles: Object.fromEntries(CROSS_KINDS), ...cross };
+    md.push("## Сверка переводов\n", ...CROSS_KINDS.map(([k, t]) => `- ${t}: **${cross[k].length}**`), "");
+    console.log(`сверка переводов: ${CROSS_KINDS.map(([k]) => `${k} ${cross[k].length}`).join(", ")}`);
   } finally {
     await c.end();
   }
