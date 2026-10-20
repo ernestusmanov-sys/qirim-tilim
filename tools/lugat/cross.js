@@ -72,7 +72,9 @@ function crossCheck(ct, ru, archive) {
       const back = !marginal && Y !== X && single(Y) && ruBy.get(Y);
       if (back && !said(back, X)) {
         out.kt_no_back.push({ id: w.id, head: w.head, body: `«${X}» → «${Y}»; в РУ→КТ статье «${Y}» слова «${X}» нет`,
-          lugat: [view(w), ...back.map(view)] });
+          lugat: [view(w), ...back.map(view)],
+          // Для кнопки «Дописать обратный перевод» в Lügat: что и в какие статьи какой части.
+          fix: { side: "ru", add: X, ids: back.map((e) => e.id) } });
       }
     });
   }
@@ -86,7 +88,7 @@ function crossCheck(ct, ru, archive) {
       seen.add(X);
       if (there && !said(there, Y)) {
         out.ru_no_back.push({ id: w.id, head: w.head, body: `«${Y}» → «${X}»; в КТ→РУ статье «${X}» перевода «${Y}» нет`,
-          lugat: [view(w), ...there.map(view)] });
+          lugat: [view(w), ...there.map(view)], fix: { side: "ct", add: Y, ids: there.map((e) => e.id) } });
       }
     }
   }
