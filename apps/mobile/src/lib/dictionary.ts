@@ -12,6 +12,8 @@ export interface DictWord {
     translations: Array<{ text: string; kind: string; usage_label: string | null }> }>;
   variants: Array<{ text: string; kind: string; source: string | null }>;
   sources: string[];
+  /** Компактный пакет (сервер с 2026-10-23): источники — номерами в списке пакета (kv «dictionary_sources»), sources — пустой. */
+  src?: number[];
   /** Статья словаря дословно (КРУ, решение владельца 2026-10-18); в пакетах до 0.2.2 поля нет. */
   articles?: string[];
 }

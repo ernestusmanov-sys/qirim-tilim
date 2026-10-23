@@ -227,9 +227,13 @@ describe("контент для приложения", () => {
        SELECT f.source_id, e.id, $2, 'direct', 'primary' FROM src.source_entries e JOIN src.import_batches b ON b.id = e.import_batch_id
        JOIN src.source_files f ON f.id = b.source_file_id WHERE e.id = $1`, [fx.entries.rkRot, lx]);
     await packages.tick({ force: true });
-    const words = (await http().get("/learn/dictionary").set(bearer(token))).body.words as Array<{ lemma: string; lang: string; articles: string[] }>;
-    expect(words.map((w) => [w.lang, w.lemma])).toEqual([["kt", "бала"], ["ru", "рот"]]);
+    const pkg = (await http().get("/learn/dictionary").set(bearer(token))).body;
+    const words = pkg.words as Array<{ lemma: string; lang?: string; articles: string[]; sources: string[]; src?: number[] }>;
+    // компактный пакет: язык «kt» не пишется, источники — номерами в общем списке
+    expect(words.map((w) => [w.lang ?? "kt", w.lemma])).toEqual([["kt", "бала"], ["ru", "рот"]]);
     expect(words[1].articles).toEqual(["агъыз, (диал. авыз)"]);
+    expect(words[1].sources).toEqual([]);
+    expect(words[1].src!.map((i) => pkg.sources[i]).length).toBe(1);
   });
 
   it("версия приложения — без входа", async () => {

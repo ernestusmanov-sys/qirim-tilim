@@ -18,6 +18,42 @@ const MAX_WAIT_MS = 5 * 60_000;
 
 export interface DictionaryBody { version: string; gzip: Buffer }
 
+type Sense = { id: string; order?: number; labels: string[] | null; government_ru: string | null; gloss: string | null;
+  translations: Array<{ text: string; kind: string; usage_label: string | null }> };
+type RawWord = { id: string; lang: string; lemma: string; homonym_index: number | null; kind: string; pos: string | null;
+  stress: number[] | null; grammar_note: string | null; senses: Sense[]; articles: string[];
+  variants: Array<{ text: string; kind: string; source: string | null }>; sources: string[] };
+
+/**
+ * Компактное слово пакета (владелец 2026-10-23: «уменьши пакет» — было 49 МБ на 70 тыс. слов): пустые поля не
+ * пишутся, названия источников — номерами в общем списке `sources` пакета (поле `src`), а `sources` у слова — пустой
+ * массив. Поля senses, variants, sources есть всегда: приложения до 0.3.5 обращаются к ним без проверки.
+ */
+function compact(w: RawWord, sources: Map<string, number>) {
+  const out: Record<string, unknown> = { id: w.id, lemma: w.lemma, kind: w.kind };
+  if (w.lang !== "kt") out.lang = w.lang;
+  if (w.homonym_index != null) out.homonym_index = w.homonym_index;
+  if (w.pos) out.pos = w.pos;
+  if (w.stress?.length) out.stress = w.stress;
+  if (w.grammar_note) out.grammar_note = w.grammar_note;
+  out.senses = w.senses.map((s) => {
+    const o: Record<string, unknown> = { id: s.id };
+    if (s.labels?.length) o.labels = s.labels;
+    if (s.government_ru) o.government_ru = s.government_ru;
+    if (s.gloss) o.gloss = s.gloss;
+    o.translations = s.translations.map((t) => (t.usage_label ? t : { text: t.text, kind: t.kind }));
+    return o;
+  });
+  if (w.articles.length) out.articles = w.articles;
+  out.variants = w.variants.map((v) => (v.source ? v : { text: v.text, kind: v.kind }));
+  out.sources = [];
+  if (w.sources.length) out.src = w.sources.map((t) => {
+    if (!sources.has(t)) sources.set(t, sources.size);
+    return sources.get(t)!;
+  });
+  return out;
+}
+
 /**
  * Словарный пакет для приложения без сети (раздел 37 ТЗ) — собирается заранее (миграция 0025). Правка
  * словаря двигает счётчик `lang.dictionary_change_seq`; раз в минуту здесь сверяется счётчик с тем, из
@@ -100,6 +136,7 @@ export class DictionaryPackages implements OnModuleInit, OnModuleDestroy {
                          WHERE a.lexeme_id = l.id AND a.source_entry_id IS NOT NULL AND s.redistribution_allowed))
        ORDER BY l.language, l.lemma_cyrillic, l.homonym_index NULLS FIRST, l.id`)).map((r) => r.id);
     const parts: string[] = [];
+    const sources = new Map<string, number>();
     for (let i = 0; i < ids.length; i += CHUNK) {
       const [{ j }] = await this.db.query<{ j: string }>(
         `SELECT coalesce(json_agg(json_build_object('id', l.id, 'lang', l.language, 'lemma', l.lemma_cyrillic, 'homonym_index', l.homonym_index,
@@ -132,11 +169,13 @@ export class DictionaryPackages implements OnModuleInit, OnModuleDestroy {
            AND (EXISTS (SELECT 1 FROM lang.senses se WHERE se.lexeme_id = l.id AND se.review_status = 'approved')
                 OR EXISTS (SELECT 1 FROM lang.attestations a JOIN src.sources s ON s.id = a.source_id
                            WHERE a.lexeme_id = l.id AND a.source_entry_id IS NOT NULL AND s.redistribution_allowed))`, [ids.slice(i, i + CHUNK)]);
-      if (j.length > 2) parts.push(j.slice(1, -1));   // без [ ]: части склеиваются в один массив
+      const words = (JSON.parse(j) as RawWord[]).map((w) => compact(w, sources));
+      if (words.length) parts.push(JSON.stringify(words).slice(1, -1));   // без [ ]: части склеиваются в один массив
     }
     const words = `[${parts.join(",")}]`;
-    const version = createHash("sha256").update(words).digest("hex").slice(0, 16);
-    const json = Buffer.from(`{"version":${JSON.stringify(version)},"generated_at":${JSON.stringify(new Date().toISOString())},"words":${words}}`);
+    const sourceList = JSON.stringify([...sources.keys()]);
+    const version = createHash("sha256").update(sourceList).update(words).digest("hex").slice(0, 16);
+    const json = Buffer.from(`{"version":${JSON.stringify(version)},"generated_at":${JSON.stringify(new Date().toISOString())},"sources":${sourceList},"words":${words}}`);
     // Сжатие — в пуле потоков zlib: десятки мегабайт не блокируют остальные запросы.
     const packed = await gzipAsync(json, { level: 6 });
     await this.db.transaction(async (c) => {

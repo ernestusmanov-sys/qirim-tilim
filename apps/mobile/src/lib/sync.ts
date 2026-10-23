@@ -30,7 +30,8 @@ export async function pendingCount(db: SQLiteDatabase) {
 
 interface PushResult { statuses: Array<{ client_event_id: string | null; status: "accepted" | "duplicate" | "rejected"; reason?: string }> }
 export interface Release { release_id: string; version: number; published_at: string; snapshot: unknown }
-export interface DictionaryPackage { version: string; words: DictWord[] }
+/** sources — названия источников компактного пакета; слово ссылается на них номерами (DictWord.src). */
+export interface DictionaryPackage { version: string; sources?: string[]; words: DictWord[] }
 
 export interface SyncReport { pushed: number; rejected: number; release: number | null; dictionaryWords: number | null; at: string }
 
@@ -108,6 +109,8 @@ export async function syncDictionary(db: SQLiteDatabase): Promise<number | null>
       CREATE TABLE dictionary_new (id TEXT PRIMARY KEY NOT NULL, lemma TEXT NOT NULL, search TEXT NOT NULL, data TEXT NOT NULL);`);
     await tx.runAsync("INSERT INTO kv(key, value) VALUES ('dictionary_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
       JSON.stringify(data.version));
+    await tx.runAsync("INSERT INTO kv(key, value) VALUES ('dictionary_sources', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      JSON.stringify(data.sources ?? []));
     await tx.runAsync("INSERT INTO kv(key, value) VALUES ('search_format', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
       JSON.stringify(SEARCH_FORMAT));
   });

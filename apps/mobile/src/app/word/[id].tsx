@@ -5,6 +5,7 @@ import { ScrollView, View } from "react-native";
 import { Text } from "@/ui/text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useData } from "@/lib/data";
+import { kvGet } from "@/lib/db";
 import { DictWord, shownTranslations, withStress } from "@/lib/dictionary";
 import { Body, Button, Card, Title } from "@/ui/kit";
 import { useTheme } from "@/ui/theme";
@@ -24,7 +25,13 @@ export default function WordScreen() {
   useEffect(() => {
     (async () => {
       const r = await db.getFirstAsync<{ data: string }>("SELECT data FROM dictionary WHERE id = ?", id);
-      setWord(r ? (JSON.parse(r.data) as DictWord) : null);
+      const w = r ? (JSON.parse(r.data) as DictWord) : null;
+      // компактный пакет: названия источников — в общем списке, у слова — их номера
+      if (w?.src?.length) {
+        const list = (await kvGet<string[]>(db, "dictionary_sources")) ?? [];
+        w.sources = w.src.map((i) => list[i]).filter(Boolean);
+      }
+      setWord(w);
     })();
   }, [db, id]);
 
