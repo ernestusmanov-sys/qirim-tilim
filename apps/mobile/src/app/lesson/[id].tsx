@@ -14,21 +14,20 @@ import { useTheme } from "@/ui/theme";
 /**
  * Мини-урок — одна часть урока курса (`21-learning-redesign.md`): задания собирает телефон, новые слова
  * вводятся прямо в заданиях, ошибки возвращаются в конце. Начало и конец урока — события прогресса с
- * версией релиза (решение 10); «пройден» — после последней части. Уроки по порядку (решение 2026-10-17).
+ * версией релиза; урок — всегда на последней версии курса (владелец 2026-10-23); «пройден» — после последней
+ * части. Уроки по порядку (решение 2026-10-17).
  */
 export default function LessonScreen() {
   const t = useTheme();
   const { id, part: partParam } = useLocalSearchParams<{ id: string; part?: string }>();
   const data = useData();
-  const [snap, setSnap] = useState<Snapshot | null>(null);
   const [result, setResult] = useState<{ stats: SessionStats; bonus: number; lessonDone: boolean; added: number } | null>(null);
   const started = useRef(false);
 
-  // Версия: та, на которой урок начат, если она есть на телефоне; иначе последняя.
-  const startedOn = data.state?.startedOn.get(id);
-  useEffect(() => {
-    (async () => setSnap((startedOn ? await data.release(startedOn) : null) ?? data.snapshot))();
-  }, [startedOn, data.snapshot, data.release]);
+  // Версия — всегда последняя на телефоне (владелец 2026-10-23, вместо решения 10: мини-урок короткий, исправления
+  // курса видны сразу и в начатом уроке). Фиксируется при открытии: синхронизация посреди урока его не меняет.
+  const [snap, setSnap] = useState<Snapshot | null>(data.snapshot);
+  useEffect(() => { if (!snap && data.snapshot) setSnap(data.snapshot); }, [snap, data.snapshot]);
 
   const lesson: Lesson | null = useMemo(() => (snap ? findLesson(snap, id) : null), [snap, id]);
   const status = useMemo(() => {
