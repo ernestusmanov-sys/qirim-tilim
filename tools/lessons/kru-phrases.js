@@ -22,9 +22,10 @@ function makeClassifier(entries) {
     kt.add(l.replace(/(макъ|мек)$/, ""));
     for (const s of e.senses) for (const t of s.translations) for (const w of t.text.toLowerCase().match(/[а-яё]+/g) ?? []) ruCount.set(w, (ruCount.get(w) ?? 0) + 1);
   }
-  // В переводах КРУ попадаются крымскотатарские слова («олып», «парчасы») — русским считаем слово, которое
-  // встречается в переводах хотя бы трижды.
-  const ru = new Set([...ruCount].filter(([, n]) => n >= 3).map(([w]) => w));
+  // В переводах КРУ попадаются крымскотатарские слова («олып», «парчасы»): редкое (меньше трёх раз) слово
+  // переводов, похожее на крымскотатарскую форму (основа КРУ от 2 букв + аффиксы), русским не считаем.
+  const ktForm = (w, min) => { for (let i = w.length - 1; i >= min; i--) if (kt.has(w.slice(0, i)) && AFFIX.test(w.slice(i))) return true; return false; };
+  const ru = new Set([...ruCount].filter(([w, n]) => n >= 3 || !ktForm(w, 2)).map(([w]) => w));
   const ktLike = (w) => {
     if (!w) return false;
     if (KT_MARK.test(w)) return true;
