@@ -50,6 +50,6 @@ export async function kvSet(db: SQLiteDatabase, key: string, value: unknown) {
 export async function clearLearnerData(db: SQLiteDatabase) {
   await db.withExclusiveTransactionAsync(async (tx) => {
     await tx.runAsync("DELETE FROM outbox");
-    await tx.runAsync("DELETE FROM kv WHERE key IN ('pull_state', 'user', 'last_sync')");
+    await tx.runAsync("DELETE FROM kv WHERE key IN ('pull_state', 'user', 'last_sync', 'lesson_parts')");
   });
 }

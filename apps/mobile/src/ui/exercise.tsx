@@ -11,9 +11,11 @@ import { useTheme } from "./theme";
  * что в предпросмотре автора (`packages/answer-check`). Результат — не «да/нет», а что именно
  * (разделы 19–20 ТЗ): верно, другой допустимый вариант, опечатка, не та форма, неверно.
  */
-export function ExerciseView({ exercise, onGraded }: {
+export function ExerciseView({ exercise, onGraded, hideResult }: {
   exercise: SnapshotExercise;
   onGraded(result: Grade, response: Response, responseMs: number, answerText: string | null): void;
+  /** Результат показывает сам экран урока — плашкой снизу (`ui/session.tsx`). */
+  hideResult?: boolean;
 }) {
   const t = useTheme();
   const started = useRef(Date.now());
@@ -86,8 +88,8 @@ export function ExerciseView({ exercise, onGraded }: {
           style={[s.input, { minHeight: 120, textAlignVertical: "top", color: t.text, borderColor: t.primary, backgroundColor: t.card }]} /></>;
       break;
     case "assemble":
-      hint = "Соберите слово";
-      body = <Assemble units={task.units as string[]} prompt={prompt(task.prompt)} disabled={locked}
+      hint = task.unit === "word" ? "Соберите перевод" : "Соберите слово";
+      body = <Assemble units={task.units as string[]} words={task.unit === "word"} prompt={prompt(task.prompt)} disabled={locked}
         onChange={(answer) => setResponse({ answer })} />;
       break;
     case "match":
@@ -113,7 +115,7 @@ export function ExerciseView({ exercise, onGraded }: {
     <View style={{ gap: 14 }}>
       <Text style={[s.hint, { color: t.muted }]}>{exercise.title || hint}</Text>
       {body}
-      {result ? <ResultBanner result={result} /> : <Button title="Проверить" onPress={check} />}
+      {result ? (!hideResult && <ResultBanner result={result} />) : <Button title="Проверить" onPress={check} />}
     </View>
   );
 }
@@ -131,26 +133,39 @@ function Choice({ label, selected, state, disabled, onPress }: {
   );
 }
 
-function Assemble({ units, prompt, disabled, onChange }: { units: string[]; prompt: ReactNode; disabled: boolean; onChange(a: string): void }) {
+/** «Собери слово» — плитки букв; «Собери фразу» (`words`) — плитки слов, собранные через пробел, любую можно убрать нажатием. */
+function Assemble({ units, words, prompt, disabled, onChange }: { units: string[]; words?: boolean; prompt: ReactNode; disabled: boolean; onChange(a: string): void }) {
   const t = useTheme();
   const [picked, setPicked] = useState<number[]>([]);
-  const set = (p: number[]) => { setPicked(p); onChange(p.map((i) => units[i]).join("")); };
+  const sep = words ? " " : "";
+  const set = (p: number[]) => { setPicked(p); onChange(p.map((i) => units[i]).join(sep)); };
   return (
     <View style={{ gap: 12 }}>
       {prompt}
-      <Pressable onPress={() => !disabled && set(picked.slice(0, -1))}
-        style={[s.input, { borderColor: t.primary, backgroundColor: t.card, justifyContent: "center" }]}>
-        <Text style={[s.kt, { color: t.text }]}>{picked.map((i) => units[i]).join("") || " "}</Text>
-      </Pressable>
+      {words ? (
+        <View style={[s.wrap, { minHeight: 96, borderTopWidth: 1, borderBottomWidth: 1, borderColor: t.border, paddingVertical: 10, alignContent: "flex-start" }]}>
+          {picked.map((i) => (
+            <Pressable key={i} disabled={disabled} onPress={() => set(picked.filter((x) => x !== i))}
+              style={[s.tile, { borderColor: t.border, backgroundColor: t.card, borderBottomWidth: 3 }]}>
+              <Text style={{ fontSize: 18, color: t.text }}>{units[i]}</Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : (
+        <Pressable onPress={() => !disabled && set(picked.slice(0, -1))}
+          style={[s.input, { borderColor: t.primary, backgroundColor: t.card, justifyContent: "center" }]}>
+          <Text style={[s.kt, { color: t.text }]}>{picked.map((i) => units[i]).join("") || " "}</Text>
+        </Pressable>
+      )}
       <View style={s.wrap}>
         {units.map((u, i) => (
           <Pressable key={i} disabled={disabled || picked.includes(i)} onPress={() => set([...picked, i])}
-            style={[s.tile, { borderColor: t.border, backgroundColor: t.card, opacity: picked.includes(i) ? 0.3 : 1 }]}>
+            style={[s.tile, { borderColor: t.border, backgroundColor: t.card, borderBottomWidth: 3, opacity: picked.includes(i) ? 0.3 : 1 }]}>
             <Text style={{ fontSize: 18, color: t.text }}>{u}</Text>
           </Pressable>
         ))}
       </View>
-      <Body muted>Нажмите на поле, чтобы убрать последнюю букву.</Body>
+      <Body muted>{words ? "Нажмите на слово наверху, чтобы убрать его." : "Нажмите на поле, чтобы убрать последнюю букву."}</Body>
     </View>
   );
 }

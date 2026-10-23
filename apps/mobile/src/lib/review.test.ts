@@ -1,7 +1,7 @@
 import { grade } from "@qirim/answer-check";
 import { emptyState, schedule } from "@qirim/srs";
 import { DictWord } from "./dictionary";
-import { buildExercise, pickSession, ReviewItem } from "./review";
+import { buildExercise, pickSession, pickTrainer, ReviewItem, segmentOf, trainerExercise } from "./review";
 
 const w = (id: string, lemma: string, ru: string, pos = "сущ."): DictWord => ({
   id, lemma, homonym_index: null, kind: "word", pos, stress: null, grammar_note: null, sources: [], variants: [],
@@ -46,5 +46,33 @@ describe("задание из словаря", () => {
   it("нет основного перевода — задания нет", () => {
     const bad: DictWord = { ...bala, senses: [{ ...bala.senses[0], translations: [{ text: "дитя", kind: "accepted", usage_label: null }] }] };
     expect(buildExercise({ sense_id: "w1-s", srs_state: emptyState(), studying: true }, bad, pool, day)).toBeNull();
+  });
+});
+
+describe("«Мои слова» и тренажёры", () => {
+  const now = new Date("2026-10-20T10:00:00Z");
+  it("новое / учу / выучено", () => {
+    expect(segmentOf({ sense_id: "a", srs_state: emptyState(), studying: true })).toBe("new");
+    expect(segmentOf({ sense_id: "a", srs_state: { ...answered("2026-10-15T10:00:00Z", 2), level: 3 }, studying: true })).toBe("learning");
+    expect(segmentOf({ sense_id: "a", srs_state: { ...answered("2026-10-15T10:00:00Z", 2), level: 5 }, studying: true })).toBe("learned");
+  });
+  it("тренажёр: сначала срок, потом слабые; можно и без срока", () => {
+    const items: ReviewItem[] = [
+      { sense_id: "strong", srs_state: { ...answered("2026-10-19T10:00:00Z", 3), level: 4 }, studying: true },
+      { sense_id: "weak", srs_state: { ...answered("2026-10-20T09:00:00Z", 1), level: 1 }, studying: true },
+      { sense_id: "due", srs_state: answered("2026-10-10T10:00:00Z", 2), studying: true },
+    ];
+    expect(pickTrainer(items, "kt_ru", now).map((i) => i.sense_id)).toEqual(["due", "weak", "strong"]);
+  });
+  it("слово — перевод, перевод — слово, собери слово", () => {
+    const item = { sense_id: "w1-s", srs_state: emptyState(), studying: true };
+    const a = trainerExercise("kt_ru", item, bala, pool, day)!;
+    expect(a.task.prompt).toEqual({ kt: "бала" });
+    const b = trainerExercise("ru_kt", item, bala, pool, day)!;
+    expect(b.task.prompt).toEqual({ ru: "ребёнок" });
+    expect(grade({ ...b, type: "choose_translation", problems: [], trains: b.trains! }, { choice: "бала" }).correct).toBe(true);
+    const c = trainerExercise("letters", { ...item, sense_id: "w4-s" }, pool[3], pool, day)!;
+    expect((c.task.units as string[]).sort()).toEqual(["а", "а", "гъ", "ч"]);
+    expect(c.trains).toEqual([{ lexeme_id: "w4", sense_id: "w4-s" }]);
   });
 });

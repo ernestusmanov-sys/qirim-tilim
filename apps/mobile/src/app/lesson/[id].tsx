@@ -1,31 +1,27 @@
-import type { Grade, Response } from "@qirim/answer-check";
-import { GradeOutcome, XP, xpForAnswer } from "@qirim/srs";
+import { XP } from "@qirim/srs";
 import { router, useLocalSearchParams } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, ScrollView, Text, View } from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { answerEvents } from "@/lib/answers";
-import { findLesson, flatten, Lesson, lessonStatuses, SnapshotExercise, Snapshot } from "@/lib/course";
+import { findLesson, flatten, Lesson, lessonStatuses, Snapshot } from "@/lib/course";
 import { useData } from "@/lib/data";
-import { BlockView } from "@/ui/blocks";
-import { ExerciseView } from "@/ui/exercise";
+import { buildPart, planLesson, snapshotWords } from "@/lib/engine";
 import { Body, Button, Title } from "@/ui/kit";
+import { SessionPlayer, SessionStats } from "@/ui/session";
+import { Summary } from "@/ui/summary";
 import { useTheme } from "@/ui/theme";
 
 /**
- * Урок: блоки по одному на экран, упражнения проверяются на телефоне. Начало и конец урока — события
- * прогресса с версией релиза (решение 10: урок доходится на релизе, где начат); каждый ответ — событие
- * для SRS и XP. Уроки — по порядку (решение владельца 2026-10-17): закрытый урок не открывается.
+ * Мини-урок — одна часть урока курса (`21-learning-redesign.md`): задания собирает телефон, новые слова
+ * вводятся прямо в заданиях, ошибки возвращаются в конце. Начало и конец урока — события прогресса с
+ * версией релиза (решение 10); «пройден» — после последней части. Уроки по порядку (решение 2026-10-17).
  */
 export default function LessonScreen() {
   const t = useTheme();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, part: partParam } = useLocalSearchParams<{ id: string; part?: string }>();
   const data = useData();
   const [snap, setSnap] = useState<Snapshot | null>(null);
-  const [step, setStep] = useState(0);
-  const [graded, setGraded] = useState<Record<number, boolean>>({});
-  const [earned, setEarned] = useState(0);
-  const [done, setDone] = useState(false);
+  const [result, setResult] = useState<{ stats: SessionStats; bonus: number; lessonDone: boolean; added: number } | null>(null);
   const started = useRef(false);
 
   // Версия: та, на которой урок начат, если она есть на телефоне; иначе последняя.
@@ -39,8 +35,18 @@ export default function LessonScreen() {
     if (!data.snapshot || !data.state) return null;
     return lessonStatuses(flatten(data.snapshot), data.state.progress, data.state.settings.start_level).get(id) ?? null;
   }, [data.snapshot, data.state, id]);
-  const wasCompleted = useRef<boolean | null>(null);
-  if (wasCompleted.current === null && status) wasCompleted.current = status === "completed";
+  const plan = useMemo(() => (lesson ? planLesson(lesson) : []), [lesson]);
+  const total = plan.length;
+  // Часть фиксируется при открытии: после её прохождения счётчик меняется, а экран итога должен остаться.
+  const fixed = useRef<{ part: number; replay: boolean; wasCompleted: boolean } | null>(null);
+  if (!fixed.current && status && total) {
+    const done = status === "completed" ? total : Math.min(data.partsDone[id] ?? 0, total - 1);
+    const asked = partParam !== undefined ? Number(partParam) : done;
+    const part = Number.isFinite(asked) ? Math.max(0, Math.min(asked, done, total - 1)) : done;
+    fixed.current = { part, replay: part < done, wasCompleted: status === "completed" };
+  }
+  const part = fixed.current?.part ?? 0;
+  const steps = useMemo(() => (lesson && snap ? buildPart(lesson, part, snapshotWords(snap)) : []), [lesson, snap, part]);
 
   useEffect(() => {
     if (!lesson || !snap || started.current || status === "locked" || !status) return;
@@ -49,6 +55,22 @@ export default function LessonScreen() {
       void data.record({ kind: "progress", lesson_id: lesson.id, release_version: snap.version, status: "in_progress" });
     }
   }, [lesson, snap, status, data]);
+
+  const finish = useCallback(async (stats: SessionStats) => {
+    const f = fixed.current!;
+    const added = f.replay ? 0 : plan[f.part]?.words.length ?? 0;
+    const last = f.part + 1 >= total;
+    let bonus = 0;
+    if (!f.replay) {
+      if (last) {
+        await data.record({ kind: "progress", lesson_id: lesson!.id, release_version: snap!.version, status: "completed" });
+        if (!f.wasCompleted) bonus = XP.lesson_completed;
+      }
+      await data.markPart(lesson!.id, f.part + 1);
+    }
+    setResult({ stats, bonus, lessonDone: last && !f.replay, added });
+    void data.sync();
+  }, [data, lesson, snap, plan, total]);
 
   if (!snap || !status) {
     return (
@@ -65,7 +87,7 @@ export default function LessonScreen() {
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: t.bg, padding: 20, gap: 14 }}>
         <Title>Урок не найден</Title>
-        <Body muted>Его убрали из курса или он ещё не скачан. Обновите курс на вкладке «Курс».</Body>
+        <Body muted>Его убрали из курса или он ещё не скачан. Обновите курс на вкладке «Учёба».</Body>
         <Button title="К курсу" onPress={() => router.replace("/course")} />
       </SafeAreaView>
     );
@@ -79,62 +101,25 @@ export default function LessonScreen() {
       </SafeAreaView>
     );
   }
-
-  const blocks = lesson.blocks;
-  const block = blocks[step];
-  const isExercise = block?.type === "exercise";
-  const canNext = !isExercise || graded[step];
-
-  async function onGraded(i: number, ex: SnapshotExercise, g: Grade, _r: Response, ms: number, text: string | null) {
-    setGraded((x) => ({ ...x, [i]: true }));
-    const events = answerEvents({ exercise: ex, outcome: g.outcome as GradeOutcome, responseMs: ms, answer: text,
-      source: "lesson", lessonId: lesson!.id, releaseVersion: snap!.version });
-    setEarned((e) => e + events.reduce((a, ev) => a + xpForAnswer(ev.outcome as GradeOutcome), 0));
-    for (const ev of events) await data.record(ev);
-  }
-
-  async function finish() {
-    await data.record({ kind: "progress", lesson_id: lesson!.id, release_version: snap!.version, status: "completed" });
-    if (!wasCompleted.current) setEarned((e) => e + XP.lesson_completed);
-    setDone(true);
-    void data.sync();
-  }
-
-  if (done) {
+  if (result) {
     return (
-      <SafeAreaView style={{ flex: 1, backgroundColor: t.bg, padding: 20, gap: 16, justifyContent: "center" }}>
-        <Text style={{ fontSize: 13, letterSpacing: 1, color: t.accent, fontWeight: "700" }}>УРОК ПРОЙДЕН</Text>
+      <Summary heading={result.lessonDone ? "Урок пройден" : "Часть пройдена"} subtitle={`${lesson.title} · ${part + 1} из ${total}`}
+        stats={result.stats} bonusXp={result.bonus}
+        note={[result.lessonDone && lesson.goal ? `Теперь вы: ${lesson.goal}` : "", result.added ? `В «Мои слова» добавлено: ${result.added}` : ""].filter(Boolean).join("\n")}
+        onDone={() => router.replace("/course")} />
+    );
+  }
+  if (!steps.length) {
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: t.bg, padding: 20, gap: 14 }}>
         <Title>{lesson.title}</Title>
-        {!!lesson.goal && <Body>Теперь вы: {lesson.goal}</Body>}
-        <Body>+{earned} XP</Body>
-        {data.state && <Body muted>Сегодня {data.state.xp.today} из {data.state.xp.daily_goal} XP</Body>}
-        <Button title="К курсу" onPress={() => router.replace("/course")} />
+        <Body muted>В этой части пока нет заданий.</Body>
+        <Button title="Отметить пройденной" onPress={() => void finish({ right: 0, total: 0, xp: 0, ms: 0 })} />
       </SafeAreaView>
     );
   }
-
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }}>
-      <View style={{ paddingHorizontal: 20, paddingTop: 8, gap: 8 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-          <Text accessibilityRole="button" onPress={() => router.back()} style={{ fontSize: 22, color: t.muted, paddingRight: 4 }}>✕</Text>
-          <View style={{ flex: 1, height: 6, borderRadius: 3, backgroundColor: t.border, overflow: "hidden" }}>
-            <View style={{ width: `${(step / Math.max(blocks.length, 1)) * 100}%`, height: "100%", backgroundColor: t.primary }} />
-          </View>
-          <Text style={{ color: t.muted, fontVariant: ["tabular-nums"] }}>{Math.min(step + 1, blocks.length)} / {blocks.length}</Text>
-        </View>
-        {step === 0 && <Title>{lesson.title}</Title>}
-        {step === 0 && !!lesson.goal && <Body muted>Цель: {lesson.goal}</Body>}
-      </View>
-      <ScrollView contentContainerStyle={{ padding: 20, gap: 16, flexGrow: 1 }} keyboardShouldPersistTaps="handled">
-        {block && (isExercise
-          ? <ExerciseView key={`${lesson.id}:${step}`} exercise={(block as unknown as { exercise: SnapshotExercise }).exercise}
-              onGraded={(g, r, ms, text) => void onGraded(step, (block as unknown as { exercise: SnapshotExercise }).exercise, g, r, ms, text)} />
-          : <BlockView block={block} />)}
-        <View style={{ flex: 1 }} />
-        {canNext && <Button title={step < blocks.length - 1 ? "Дальше" : "Завершить урок"}
-          onPress={() => (step < blocks.length - 1 ? setStep(step + 1) : void finish())} />}
-      </ScrollView>
-    </SafeAreaView>
+    <SessionPlayer key={`${lesson.id}:${part}`} steps={steps} requeue source="lesson" lessonId={lesson.id} releaseVersion={snap.version}
+      onClose={() => router.back()} onFinish={(s) => void finish(s)} />
   );
 }

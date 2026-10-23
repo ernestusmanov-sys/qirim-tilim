@@ -3,7 +3,7 @@ import { ColorValue, Text } from "react-native";
 import { useSession } from "@/lib/session";
 import { useTheme } from "@/ui/theme";
 
-/** Четыре вкладки ученика (макеты, утверждены 2026-10-17): курс, повторение, словарь, «я». */
+/** Четыре вкладки ученика: учёба (путь), «Мои слова» с тренажёрами, словарь, «я» (решения владельца 2026-10-17 и 2026-10-23). */
 export default function TabsLayout() {
   const t = useTheme();
   const { status } = useSession();
@@ -14,8 +14,8 @@ export default function TabsLayout() {
       headerShown: false, tabBarActiveTintColor: t.primary, tabBarInactiveTintColor: t.muted,
       tabBarStyle: { backgroundColor: t.card, borderTopColor: t.border }, sceneStyle: { backgroundColor: t.bg },
     }}>
-      <Tabs.Screen name="course" options={{ title: "Курс", tabBarIcon: icon("◆") }} />
-      <Tabs.Screen name="review" options={{ title: "Повторить", tabBarIcon: icon("↻") }} />
+      <Tabs.Screen name="course" options={{ title: "Учёба", tabBarIcon: icon("◆") }} />
+      <Tabs.Screen name="words" options={{ title: "Мои слова", tabBarIcon: icon("★") }} />
       <Tabs.Screen name="dictionary" options={{ title: "Словарь", tabBarIcon: icon("Аа") }} />
       <Tabs.Screen name="me" options={{ title: "Я", tabBarIcon: icon("●") }} />
     </Tabs>
