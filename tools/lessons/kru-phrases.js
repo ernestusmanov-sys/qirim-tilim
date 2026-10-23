@@ -7,18 +7,24 @@
 // форма слова урока, частей 2–6 слов и 1–8 слов, без пометок «перен.», «посл.», «погов.» (пословицы
 // в первые уроки не берём) и без скобочных вставок посередине.
 const KT_MARK = /къ|гъ|нъ|дж/;
-const SKIP = /(^|\s)(перен|посл|погов|бран|груб|прост|ирон|шутл|диал|уст|разг)\./;
+const SKIP = /(^|\s)(перен|посл|погов|бран|груб|прост|ирон|шутл|диал|уст|разг|бот|зоол|анат|мед|лингв|линг|грам|тех|хим|физ|мат|муз|воен|юр|спорт|геогр|ист|рел|полит|экон|спец)\./;
 const RU_END = /(ая|яя|ое|ее|ые|ие|ий|ый|ого|его|ому|ему|ую|юю|ть|ться|тся|или|ала|ило|ают|яют|ует|ешь|ость|ение|ание|ство|ский|ская|ское|ские|ами|ями|ов|ев)$/;
+// Русские служебные слова, которые совпадают с заглавиями КРУ («у», «до», «я», «о», «не»…): на стыке частей
+// такое слово начинает русскую часть.
+const RU_STOP = new Set("а без бы в во вас вам вы да для до его её ей ему ещё же за и из их к ко ли меня мне мной мы на над нам нас не ни но о об он она они оно от по под при про с сам сама сами само со та так те то тот ты у уже я".split(" "));
 const AFFIX = /^(лар|лер|ым|им|ум|юм|м|ынъ|инъ|унъ|юнъ|нъ|ы|и|у|ю|сы|си|ымыз|имиз|ынъыз|инъиз|нынъ|нинъ|гъа|ге|къа|ке|на|не|а|е|я|ны|ни|да|де|та|те|нда|нде|дан|ден|тан|тен|ндан|нден|нен|ды|ди|ты|ти|ду|дю|ту|тю|й|ар|ер|ыр|ир|р|джакъ|джек|гъан|ген|къан|кен|ма|ме|ып|ип|са|се|сын|син|мыз|миз|сынъ|синъ|мы|ми|дыр|дир|тыр|тир|джы|джи|чы|чи|лыкъ|лик|лы|ли|сыз|сиз)+$/;
 
 function makeClassifier(entries) {
-  const kt = new Set(), ru = new Set();
+  const kt = new Set(), ruCount = new Map();
   for (const e of entries) {
     const l = e.lemma.toLowerCase();
     if (!/\s/.test(l)) kt.add(l);
     kt.add(l.replace(/(макъ|мек)$/, ""));
-    for (const s of e.senses) for (const t of s.translations) for (const w of t.text.toLowerCase().match(/[а-яё]+/g) ?? []) ru.add(w);
+    for (const s of e.senses) for (const t of s.translations) for (const w of t.text.toLowerCase().match(/[а-яё]+/g) ?? []) ruCount.set(w, (ruCount.get(w) ?? 0) + 1);
   }
+  // В переводах КРУ попадаются крымскотатарские слова («олып», «парчасы») — русским считаем слово, которое
+  // встречается в переводах хотя бы трижды.
+  const ru = new Set([...ruCount].filter(([, n]) => n >= 3).map(([w]) => w));
   const ktLike = (w) => {
     if (!w) return false;
     if (KT_MARK.test(w)) return true;
@@ -46,8 +52,14 @@ function phrasesFrom(body, lemma, cls, max = 3) {
     const norm = (x) => x.toLowerCase().replace(/[^а-яёъь-]/g, "");
     let cut = 0;
     while (cut < words.length && (cls.ktLike(norm(words[cut])) || /^[(),–-]+$/.test(words[cut]))) cut++;
+    // Русское служебное слово на стыке уходит в русскую часть: «оларда у них» → «оларда» — «у них», «шимдиге къадар
+    // до сих пор» → «шимдиге къадар» — «до сих пор». Слово со знаком в конце («не о?») — конец крымскотатарской фразы.
+    while (cut > 0 && cut < words.length && RU_STOP.has(norm(words[cut - 1])) && !/[?!.,:]$/.test(words[cut - 1])) cut--;
     const rest = words.slice(cut).map(norm).filter(Boolean);
-    if (!rest.length || rest.some((x) => cls.ktLike(x)) || !rest.some((x) => cls.ruLike(x))) continue;
+    if (!rest.length || rest.some((x) => cls.ktLike(x) && !RU_STOP.has(x)) || !rest.some((x) => cls.ruLike(x))) continue;
+    // первое слово русской части должно быть узнаваемо русским — иначе граница не найдена («эки адам олып вдвоём»:
+    // «олып» не узнано, и фраза делилась бы как «эки адам» — «олып вдвоём»)
+    if (!cls.ruLike(rest[0]) && !RU_STOP.has(rest[0]) && !RU_END.test(rest[0])) continue;
     if (cut < 2 || cut > 6) continue;
     const kt = words.slice(0, cut).join(" ").replace(/[,:]$/, "");
     const ru = words.slice(cut).join(" ").replace(/[.;,]$/, "").trim();
