@@ -23,8 +23,8 @@ interface Data {
   markPart(lessonId: string, done: number): Promise<void>;
   /** Снимок нужной версии (урок доходится на релизе, где начат — решение 10). */
   release(version: number): Promise<Snapshot | null>;
-  /** Записать действие ученика: в очередь и сразу в состояние экранов. */
-  record(event: NewEvent): Promise<void>;
+  /** Записать действие ученика (одно или несколько): в очередь и сразу в состояние экранов. */
+  record(event: NewEvent | NewEvent[]): Promise<void>;
   sync(): Promise<void>;
 }
 
@@ -46,10 +46,21 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const [dictionaryWords, setWords] = useState(0);
   const [partsDone, setPartsDone] = useState<Record<string, number>>({});
   const busy = useRef(false);
+  /** Разобранные релизы по версии: снимок курса — больше мегабайта, разбирать его на каждый ответ нельзя. */
+  const releases = useRef(new Map<number, Snapshot>());
 
-  const reload = useCallback(async () => {
-    const r = await db.getFirstAsync<{ snapshot: string }>("SELECT snapshot FROM releases ORDER BY version DESC LIMIT 1");
-    setSnapshot(r ? (JSON.parse(r.snapshot) as Snapshot) : null);
+  const parsed = useCallback(async (version: number) => {
+    const cached = releases.current.get(version);
+    if (cached) return cached;
+    const r = await db.getFirstAsync<{ snapshot: string }>("SELECT snapshot FROM releases WHERE version = ?", version);
+    if (!r) return null;
+    const snap = JSON.parse(r.snapshot) as Snapshot;
+    releases.current.set(version, snap);
+    return snap;
+  }, [db]);
+
+  /** Состояние ученика — после каждого действия: очередь событий и то, что пришло с сервера. Курс не трогает. */
+  const reloadState = useCallback(async () => {
     const pulled = await kvGet<PullState>(db, "pull_state");
     const rows = await db.getAllAsync<{ body: string }>("SELECT body FROM outbox ORDER BY seq");
     const events = rows.map((x) => JSON.parse(x.body) as PendingEvent);
@@ -57,10 +68,18 @@ export function DataProvider({ children }: { children: ReactNode }) {
       ?? pulled?.settings.time_zone ?? "Europe/Simferopol";
     setState(deriveState(pulled, events, (iso) => localDay(iso, tz)));
     setPending(rows.length);
+  }, [db]);
+
+  /** Всё сразу — при запуске и после синхронизации. Снимок меняется, только если пришёл новый релиз. */
+  const reload = useCallback(async () => {
+    const v = await db.getFirstAsync<{ version: number }>("SELECT version FROM releases ORDER BY version DESC LIMIT 1");
+    const snap = v ? await parsed(v.version) : null;
+    setSnapshot((cur) => (cur && snap && cur.version === snap.version ? cur : snap));
+    await reloadState();
     setLastSync((await kvGet<{ at: string }>(db, "last_sync"))?.at ?? null);
     setWords((await db.getFirstAsync<{ n: number }>("SELECT count(*) AS n FROM dictionary"))?.n ?? 0);
     setPartsDone((await kvGet<Record<string, number>>(db, "lesson_parts")) ?? {});
-  }, [db]);
+  }, [db, parsed, reloadState]);
 
   const sync = useCallback(async () => {
     if (busy.current) return;
@@ -104,15 +123,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
       await kvSet(db, "lesson_parts", next);
       setPartsDone(next);
     },
-    async release(version) {
-      const r = await db.getFirstAsync<{ snapshot: string }>("SELECT snapshot FROM releases WHERE version = ?", version);
-      return r ? (JSON.parse(r.snapshot) as Snapshot) : null;
-    },
+    release: parsed,
     async record(event) {
-      await enqueue(db, event);
-      await reload();
+      for (const e of Array.isArray(event) ? event : [event]) await enqueue(db, e);
+      await reloadState();
     },
-  }), [snapshot, state, pending, syncing, syncError, lastSync, update, dictionaryWords, partsDone, sync, db, reload]);
+  }), [snapshot, state, pending, syncing, syncError, lastSync, update, dictionaryWords, partsDone, sync, db, parsed, reloadState]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

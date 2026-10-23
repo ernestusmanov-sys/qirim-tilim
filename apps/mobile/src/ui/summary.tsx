@@ -2,13 +2,15 @@ import { useEffect, useRef } from "react";
 import { AccessibilityInfo, Animated, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useData } from "@/lib/data";
-import { Body, Button } from "./kit";
+import { Body, Button, column } from "./kit";
 import type { SessionStats } from "./session";
 import { useTheme } from "./theme";
 
-/** Итог урока, проверки или тренировки: XP, точность, время, серия и цель дня (`21-learning-redesign.md`). */
-export function Summary({ heading, subtitle, stats, bonusXp = 0, note, button = "Дальше", onDone }: {
-  heading: string; subtitle?: string; stats: SessionStats; bonusXp?: number; note?: string; button?: string; onDone(): void;
+const WEEK = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"];
+
+/** Итог урока, проверки или тренировки (макет «5 · Итог урока»): XP, точность, время, серия по дням недели, цель дня. */
+export function Summary({ heading, subtitle, stats, bonusXp = 0, note, added = 0, button = "ДАЛЬШЕ", onDone }: {
+  heading: string; subtitle?: string; stats: SessionStats; bonusXp?: number; note?: string; added?: number; button?: string; onDone(): void;
 }) {
   const t = useTheme();
   const xp = useData().state?.xp;
@@ -22,9 +24,13 @@ export function Summary({ heading, subtitle, stats, bonusXp = 0, note, button = 
   const accuracy = stats.total ? Math.round((stats.right / stats.total) * 100) : 100;
   const sec = Math.round(stats.ms / 1000);
   const goalMet = !!xp && xp.today >= xp.daily_goal;
+  // Дни серии на этой неделе: серия идёт до сегодня, если цель уже выполнена, иначе — до вчера.
+  const todayIdx = (new Date().getDay() + 6) % 7;
+  const lastDay = goalMet ? todayIdx : todayIdx - 1;
+  const filled = (d: number) => !!xp && d <= lastDay && lastDay - d < xp.streak;
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: t.bg, padding: 20, gap: 16, justifyContent: "center" }}>
+    <SafeAreaView style={[{ flex: 1, backgroundColor: t.bg, padding: 20, gap: 14, justifyContent: "center" }, column]}>
       <Animated.Text style={{ fontSize: 28, fontWeight: "800", color: t.accent, textAlign: "center", transform: [{ scale: pop }] }}>{heading}</Animated.Text>
       {!!subtitle && <Text style={{ textAlign: "center", color: t.muted, fontSize: 15 }}>{subtitle}</Text>}
       <View style={{ flexDirection: "row", gap: 8 }}>
@@ -34,13 +40,27 @@ export function Summary({ heading, subtitle, stats, bonusXp = 0, note, button = 
       </View>
       {xp && (
         <View style={{ backgroundColor: t.card, borderColor: t.border, borderWidth: 1, borderRadius: 14, padding: 14, gap: 8 }}>
-          <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
             <Text style={{ fontWeight: "700", fontSize: 16, color: t.text }}>Серия {xp.streak} {days(xp.streak)}</Text>
-            <Text style={{ color: goalMet ? t.ok : t.muted, fontWeight: "600" }}>{goalMet ? "цель дня выполнена" : `сегодня ${xp.today} из ${xp.daily_goal} XP`}</Text>
+            <Text style={{ fontSize: 12, fontWeight: "600", borderRadius: 999, paddingHorizontal: 8, paddingVertical: 1, overflow: "hidden",
+              color: goalMet ? t.ok : t.accentText, backgroundColor: goalMet ? t.okSoft : t.accentSoft }}>
+              {goalMet ? "цель выполнена" : `${xp.today} из ${xp.daily_goal} XP`}
+            </Text>
           </View>
-          <View style={{ height: 8, borderRadius: 4, backgroundColor: t.border, overflow: "hidden" }}>
-            <View style={{ width: `${Math.min(100, (xp.today / Math.max(xp.daily_goal, 1)) * 100)}%`, height: "100%", backgroundColor: t.accent }} />
+          <View style={{ flexDirection: "row" }}>
+            {WEEK.map((d, i) => (
+              <View key={d} style={{ flex: 1, alignItems: "center", gap: 2 }}>
+                <View style={{ width: 20, height: 20, borderRadius: 10, backgroundColor: filled(i) ? t.accent : t.border }} />
+                <Text style={{ fontSize: 11, color: t.muted }}>{d}</Text>
+              </View>
+            ))}
           </View>
+        </View>
+      )}
+      {added > 0 && (
+        <View style={{ backgroundColor: t.card, borderColor: t.border, borderWidth: 1, borderRadius: 14, padding: 14, flexDirection: "row", justifyContent: "space-between" }}>
+          <Text style={{ fontSize: 15, color: t.text }}>В «Мои слова» добавлено</Text>
+          <Text style={{ fontSize: 16, fontWeight: "700", color: t.text }}>{added}</Text>
         </View>
       )}
       {!!note && <Body muted>{note}</Body>}

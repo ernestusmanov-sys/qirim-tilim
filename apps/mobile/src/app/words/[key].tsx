@@ -5,7 +5,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useData } from "@/lib/data";
 import { lessonPhrases, lessonWords } from "@/lib/engine";
 import { findTopic } from "@/lib/path";
-import { Body, Card, Title } from "@/ui/kit";
+import { Body, Card, column, Title } from "@/ui/kit";
 import { useTheme } from "@/ui/theme";
 
 /** «Слова темы» — бывшая таблица из начала урока; открывается по желанию (решение владельца 2026-10-23). */
@@ -20,7 +20,7 @@ export default function TopicWords() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }}>
-      <ScrollView contentContainerStyle={{ padding: 20, gap: 14 }}>
+      <ScrollView contentContainerStyle={[{ padding: 20, gap: 14 }, column]}>
         <Text accessibilityRole="button" onPress={() => router.back()} style={{ color: t.primary, fontSize: 16 }}>← Назад</Text>
         {found && <Text style={{ color: t.muted }}>{found.level} · {found.section}</Text>}
         <Title>{found?.topic.title ?? "Тема"} · слова темы</Title>

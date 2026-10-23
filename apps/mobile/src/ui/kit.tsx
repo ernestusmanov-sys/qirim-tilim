@@ -19,12 +19,18 @@ export function Body({ children, muted }: { children: ReactNode; muted?: boolean
   return <Text style={[s.body, { color: muted ? t.muted : t.text }]}>{children}</Text>;
 }
 
-export function Button({ title, onPress, busy, kind = "primary", disabled }: {
+/** Ширина колонки на планшете: макеты — телефонные, на широком экране содержимое не растягивается. */
+export const COLUMN = 560;
+export const column = { width: "100%", maxWidth: COLUMN, alignSelf: "center" } as const;
+
+export function Button({ title, onPress, busy, kind = "primary", disabled, color }: {
   title: string; onPress: () => void; busy?: boolean; kind?: "primary" | "plain" | "danger"; disabled?: boolean;
+  /** Цвет заливки вместо основного — зелёная «Дальше» после верного ответа, красная после ошибки. */
+  color?: string;
 }) {
   const t = useTheme();
-  const bg = kind === "primary" ? t.primary : "transparent";
-  const fg = kind === "primary" ? t.onPrimary : kind === "danger" ? t.danger : t.primary;
+  const bg = kind === "primary" ? color ?? t.primary : "transparent";
+  const fg = kind === "primary" ? (color ? t.card : t.onPrimary) : kind === "danger" ? t.danger : t.primary;
   return (
     <Pressable accessibilityRole="button" onPress={onPress} disabled={busy || disabled}
       style={({ pressed }) => [s.button, { backgroundColor: bg, opacity: pressed || disabled ? 0.6 : 1,

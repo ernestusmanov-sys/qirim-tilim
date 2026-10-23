@@ -7,9 +7,9 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { findLesson } from "@/lib/course";
 import { useData } from "@/lib/data";
 import type { DictWord } from "@/lib/dictionary";
-import { lessonPhrases, phraseTilesExercise, phraseTokens, Step } from "@/lib/engine";
+import { lessonPhrases, phraseTilesExercise, phraseTokens, snapshotWords, Step } from "@/lib/engine";
 import { pickTrainer, ReviewItem, Segment, segmentOf, Trainer, trainerExercise } from "@/lib/review";
-import { Body, Button, Title } from "@/ui/kit";
+import { Body, Button, column, Title } from "@/ui/kit";
 import { SessionPlayer, SessionStats } from "@/ui/session";
 import { Summary } from "@/ui/summary";
 import { useTheme } from "@/ui/theme";
@@ -50,6 +50,7 @@ export default function MyWords() {
   const [result, setResult] = useState<SessionStats | null>(null);
   const [busy, setBusy] = useState<Trainer | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [showAll, setShowAll] = useState(false);
 
   const counts = useMemo(() => {
     const c: Record<Segment, number> = { new: 0, learning: 0, learned: 0 };
@@ -64,21 +65,27 @@ export default function MyWords() {
       .flatMap(([id]) => { const l = findLesson(snap, id); return l ? lessonPhrases(l) : []; });
   }, [data.snapshot, data.state]);
 
-  // Список выбранной группы: до 100 слов, самые слабые сверху.
+  // Слова уроков известны из курса; словарь (долгий поиск) — только для добавленных кнопкой «Учить».
+  const known = useMemo(() => new Map((data.snapshot ? snapshotWords(data.snapshot) : []).map((w) => [w.sense_id, w])), [data.snapshot]);
+  // Список выбранной группы: до 100 слов, самые слабые сверху. Пересчёт — только когда меняется сам список.
+  const chosen = useMemo(() => items.filter((i) => segmentOf(i) === segment)
+    .sort((a, b) => (a.srs_state?.level ?? 0) - (b.srs_state?.level ?? 0)).slice(0, 100), [items, segment]);
+  const chosenKey = chosen.map((i) => `${i.sense_id}:${i.srs_state?.level ?? 0}`).join(",");
   useEffect(() => {
     let alive = true;
-    const chosen = items.filter((i) => segmentOf(i) === segment)
-      .sort((a, b) => (a.srs_state?.level ?? 0) - (b.srs_state?.level ?? 0)).slice(0, 100);
-    void wordsForSenses(db, chosen.map((i) => i.sense_id)).then((words) => {
+    const missing = chosen.filter((i) => !known.has(i.sense_id)).map((i) => i.sense_id);
+    void (missing.length ? wordsForSenses(db, missing) : Promise.resolve([])).then((words) => {
       if (!alive) return;
       setList(chosen.map((item: ReviewItem) => {
+        const k = known.get(item.sense_id);
+        if (k) return { item, lemma: k.lemma, ru: k.ru };
         const w = words.find((x) => x.senses.some((s) => s.id === item.sense_id));
         const s = w?.senses.find((x) => x.id === item.sense_id);
         return w ? { item, lemma: w.lemma, ru: s?.translations.find((x) => x.kind === "primary")?.text ?? "" } : null;
       }).filter((x): x is { item: ReviewItem; lemma: string; ru: string } => !!x));
     });
     return () => { alive = false; };
-  }, [db, items, segment]);
+  }, [db, chosenKey, known]);
 
   async function start(trainer: Trainer) {
     setBusy(trainer);
@@ -94,7 +101,9 @@ export default function MyWords() {
       } else {
         const queue = pickTrainer(items, trainer);
         const words = await wordsForSenses(db, queue.map((i) => i.sense_id));
-        const pool = [...words, ...(await db.getAllAsync<{ data: string }>("SELECT data FROM dictionary ORDER BY random() LIMIT 40"))
+        // Неверные варианты — 40 слов подряд со случайного места: «ORDER BY random()» перебирает весь словарь.
+        const offset = Math.floor(Math.random() * Math.max(data.dictionaryWords - 40, 0));
+        const pool = [...words, ...(await db.getAllAsync<{ data: string }>("SELECT data FROM dictionary LIMIT 40 OFFSET ?", offset))
           .map((r) => JSON.parse(r.data) as DictWord)];
         steps = queue.map((item) => {
           const w = words.find((x) => x.senses.some((s) => s.id === item.sense_id));
@@ -113,60 +122,67 @@ export default function MyWords() {
   }
 
   if (session && result) {
-    return <Summary heading="Тренировка закончена" stats={result} button="Готово" onDone={() => { setSession(null); setResult(null); void data.sync(); }} />;
+    return <Summary heading="Тренировка закончена" stats={result} button="ГОТОВО" onDone={() => { setSession(null); setResult(null); void data.sync(); }} />;
   }
   if (session) {
     return <SessionPlayer steps={session.steps} requeue source="review" onClose={() => setSession(null)} onFinish={setResult} />;
   }
 
+  const shownList = showAll ? list : list.slice(0, 6);
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }} edges={["top"]}>
-      <ScrollView contentContainerStyle={{ padding: 20, gap: 14 }}>
+      <ScrollView contentContainerStyle={[{ padding: 20, gap: 14 }, column]}>
         <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
           <Title>Мои слова</Title>
-          <Text style={{ color: t.primary, fontWeight: "800", fontSize: 16 }}>{items.length}</Text>
+          <Text style={{ color: t.primary, backgroundColor: t.primarySoft, fontWeight: "700", fontSize: 13, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 2, overflow: "hidden" }}>{items.length}</Text>
         </View>
 
-        <Pressable accessibilityRole="button" onPress={() => void start("mixed")} disabled={!due || !!busy}
-          style={{ backgroundColor: due ? t.primary : t.border, borderRadius: 14, padding: 14, gap: 2 }}>
-          <Text style={{ color: due ? t.onPrimary : t.muted, fontSize: 17, fontWeight: "800" }}>{busy === "mixed" ? "Собираем…" : "Тренировать"}</Text>
-          <Text style={{ color: due ? t.onPrimary : t.muted, opacity: 0.85 }}>{due ? `Подошёл срок: ${due} ${due === 1 ? "слово" : "слов"}` : "Сейчас срок ни у одного слова не подошёл"}</Text>
-        </Pressable>
-
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
-          {TRAINERS.map((tr) => (
-            <Pressable key={tr.id} accessibilityRole="button" disabled={!!busy} onPress={() => void start(tr.id)}
-              style={{ width: "47%", flexGrow: 1, backgroundColor: t.card, borderColor: t.border, borderWidth: 1, borderBottomWidth: 4, borderRadius: 14, padding: 12, gap: 4 }}>
-              <Text style={{ color: t.accent, fontWeight: "800" }}>{tr.icon}</Text>
-              <Text style={{ color: t.text, fontWeight: "700", fontSize: 15 }}>{busy === tr.id ? "Собираем…" : tr.title}</Text>
-              <Text style={{ color: t.muted, fontSize: 13 }}>{tr.sub}</Text>
-            </Pressable>
-          ))}
-        </View>
-        {notice && <Body muted>{notice}</Body>}
-        <Body muted>Аудирования пока нет: в курсе ещё нет аудио.</Body>
-
-        <View style={{ flexDirection: "row", borderWidth: 1, borderColor: t.border, borderRadius: 10, overflow: "hidden" }}>
+        <View style={{ flexDirection: "row", borderWidth: 1, borderColor: t.border, borderRadius: 10, overflow: "hidden", backgroundColor: t.card }}>
           {SEGMENTS.map((sg) => (
-            <Pressable key={sg.id} accessibilityRole="tab" accessibilityState={{ selected: segment === sg.id }} onPress={() => setSegment(sg.id)}
-              style={{ flex: 1, paddingVertical: 8, alignItems: "center", backgroundColor: segment === sg.id ? t.primary : t.card }}>
-              <Text style={{ color: segment === sg.id ? t.onPrimary : t.text, fontWeight: segment === sg.id ? "700" : "400" }}>{sg.title} {counts[sg.id]}</Text>
+            <Pressable key={sg.id} accessibilityRole="tab" accessibilityState={{ selected: segment === sg.id }} onPress={() => { setSegment(sg.id); setShowAll(false); }}
+              style={{ flex: 1, paddingVertical: 7, alignItems: "center", backgroundColor: segment === sg.id ? t.primary : t.card }}>
+              <Text style={{ fontSize: 14, color: segment === sg.id ? t.onPrimary : t.text, fontWeight: segment === sg.id ? "700" : "400" }}>{sg.title} {counts[sg.id]}</Text>
             </Pressable>
           ))}
         </View>
         {list.length ? (
           <View style={{ backgroundColor: t.card, borderColor: t.border, borderWidth: 1, borderRadius: 14, paddingHorizontal: 14 }}>
-            {list.map((x, i) => (
-              <View key={x.item.sense_id} style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10, borderTopWidth: i ? 1 : 0, borderTopColor: t.border }}>
+            {shownList.map((x, i) => (
+              <View key={x.item.sense_id} style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 9, borderTopWidth: i ? 1 : 0, borderTopColor: t.border }}>
                 <Text style={{ flex: 1, color: t.text, fontSize: 15 }}><Text style={{ fontWeight: "700", fontSize: 16 }}>{x.lemma}</Text> — {x.ru}</Text>
                 <View style={{ flexDirection: "row", gap: 2 }} accessibilityLabel={`уровень ${x.item.srs_state?.level ?? 0} из 5`}>
                   {[1, 2, 3, 4, 5].map((n) => <View key={n} style={{ width: 7, height: 14, borderRadius: 2, backgroundColor: (x.item.srs_state?.level ?? 0) >= n ? t.primary : t.border }} />)}
                 </View>
               </View>
             ))}
+            {list.length > shownList.length && (
+              <Text accessibilityRole="button" onPress={() => setShowAll(true)}
+                style={{ color: t.primary, fontWeight: "600", paddingVertical: 10, borderTopWidth: 1, borderTopColor: t.border }}>Показать все: {list.length}</Text>
+            )}
           </View>
         ) : <Body muted>{items.length ? "В этой группе пока пусто." : "Слова из пройденных уроков попадут сюда сами. Другие можно добавить из словаря кнопкой «Учить»."}</Body>}
         <Button kind="plain" title="+ Добавить из словаря" onPress={() => router.push("/dictionary")} />
+
+        <Text style={{ fontSize: 20, fontWeight: "700", color: t.text, marginTop: 8 }}>Тренировки</Text>
+        <Pressable accessibilityRole="button" onPress={() => void start("mixed")} disabled={!due || !!busy}
+          style={({ pressed }) => ({ backgroundColor: due ? t.primary : t.border, borderRadius: 14, padding: 14, gap: 2, opacity: pressed ? 0.8 : 1 })}>
+          <Text style={{ color: due ? t.onPrimary : t.muted, fontSize: 16, fontWeight: "700" }}>{busy === "mixed" ? "Собираем…" : "Смешанная"}</Text>
+          <Text style={{ color: due ? t.onPrimary : t.muted, opacity: 0.85, fontSize: 13 }}>{due ? `все слова, у которых подошёл срок · ${due}` : "сейчас срок ни у одного слова не подошёл"}</Text>
+        </Pressable>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+          {TRAINERS.map((tr) => (
+            <Pressable key={tr.id} accessibilityRole="button" disabled={!!busy} onPress={() => void start(tr.id)}
+              style={({ pressed }) => ({ width: "47%", flexGrow: 1, backgroundColor: t.card, borderColor: t.border, borderWidth: 1, borderBottomWidth: 3, borderRadius: 14, padding: 12, gap: 6, opacity: pressed ? 0.7 : 1 })}>
+              <View style={{ width: 30, height: 30, borderRadius: 8, backgroundColor: t.accentSoft, alignItems: "center", justifyContent: "center" }}>
+                <Text style={{ color: t.accentText, fontWeight: "700", fontSize: 12 }}>{tr.icon}</Text>
+              </View>
+              <Text style={{ color: t.text, fontWeight: "700", fontSize: 14 }}>{busy === tr.id ? "Собираем…" : tr.title}</Text>
+              <Text style={{ color: t.muted, fontSize: 13 }}>{tr.sub}</Text>
+            </Pressable>
+          ))}
+        </View>
+        {notice && <Body muted>{notice}</Body>}
+        <Body muted>Аудирования пока нет: в курсе ещё нет аудио.</Body>
       </ScrollView>
     </SafeAreaView>
   );

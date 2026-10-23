@@ -28,7 +28,7 @@ export default function LessonScreen() {
   const startedOn = data.state?.startedOn.get(id);
   useEffect(() => {
     (async () => setSnap((startedOn ? await data.release(startedOn) : null) ?? data.snapshot))();
-  }, [startedOn, data]);
+  }, [startedOn, data.snapshot, data.release]);
 
   const lesson: Lesson | null = useMemo(() => (snap ? findLesson(snap, id) : null), [snap, id]);
   const status = useMemo(() => {
@@ -104,8 +104,8 @@ export default function LessonScreen() {
   if (result) {
     return (
       <Summary heading={result.lessonDone ? "Урок пройден" : "Часть пройдена"} subtitle={`${lesson.title} · ${part + 1} из ${total}`}
-        stats={result.stats} bonusXp={result.bonus}
-        note={[result.lessonDone && lesson.goal ? `Теперь вы: ${lesson.goal}` : "", result.added ? `В «Мои слова» добавлено: ${result.added}` : ""].filter(Boolean).join("\n")}
+        stats={result.stats} bonusXp={result.bonus} added={result.added}
+        note={result.lessonDone && lesson.goal ? `Теперь вы: ${lesson.goal}` : undefined}
         onDone={() => router.replace("/course")} />
     );
   }

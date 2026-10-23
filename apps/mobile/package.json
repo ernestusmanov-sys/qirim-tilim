@@ -1,6 +1,6 @@
 {
   "name": "@qirim/mobile",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "main": "expo-router/entry",
   "dependencies": {
     "@qirim/answer-check": "file:../../packages/answer-check",

@@ -50,13 +50,18 @@ export function lessonWords(lesson: Lesson): LessonWord[] {
   return out;
 }
 
-/** Слова всех уроков релиза — запас неверных вариантов, когда в уроке слов мало. */
+const wordsCache = new WeakMap<Snapshot, LessonWord[]>();
+
+/** Слова всех уроков релиза — запас неверных вариантов, когда в уроке слов мало. Считается раз на снимок. */
 export function snapshotWords(s: Snapshot): LessonWord[] {
+  const cached = wordsCache.get(s);
+  if (cached) return cached;
   const seen = new Set<string>();
   const out: LessonWord[] = [];
   for (const lv of s.levels) for (const sc of lv.sections) for (const tp of sc.topics) for (const l of tp.lessons) {
     for (const w of lessonWords(l)) if (!seen.has(w.lexeme_id)) { seen.add(w.lexeme_id); out.push(w); }
   }
+  wordsCache.set(s, out);
   return out;
 }
 

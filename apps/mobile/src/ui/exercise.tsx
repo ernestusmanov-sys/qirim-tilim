@@ -11,11 +11,15 @@ import { useTheme } from "./theme";
  * что в предпросмотре автора (`packages/answer-check`). Результат — не «да/нет», а что именно
  * (разделы 19–20 ТЗ): верно, другой допустимый вариант, опечатка, не та форма, неверно.
  */
-export function ExerciseView({ exercise, onGraded, hideResult }: {
+export function ExerciseView({ exercise, onGraded, hideResult, above, promptNode }: {
   exercise: SnapshotExercise;
   onGraded(result: Grade, response: Response, responseMs: number, answerText: string | null): void;
-  /** Результат показывает сам экран урока — плашкой снизу (`ui/session.tsx`). */
+  /** Результат показывает сам экран урока — плашкой снизу, кнопка «Проверить» — внизу экрана (`ui/session.tsx`). */
   hideResult?: boolean;
+  /** Над заголовком задания — плашка «Новое слово». */
+  above?: ReactNode;
+  /** Вместо подсказки задания — карточка нового слова с переводом (макет «2 · Новое слово в задании»). */
+  promptNode?: ReactNode;
 }) {
   const t = useTheme();
   const started = useRef(Date.now());
@@ -48,9 +52,14 @@ export function ExerciseView({ exercise, onGraded, hideResult }: {
       style={[s.input, { color: t.text, borderColor: t.primary, backgroundColor: t.card }]} />
   );
   const prompt = (p: unknown) => {
+    if (promptNode) return promptNode;
     const x = (p ?? {}) as { kt?: string; ru?: string; media_id?: string };
     if (x.media_id) return <Image source={{ uri: `${getBaseUrl()}/media/${x.media_id}` }} style={s.image} resizeMode="contain" />;
-    return <Text style={[x.kt ? s.kt : s.ru, { color: t.text }]}>{x.kt ?? x.ru ?? ""}</Text>;
+    return (
+      <View style={[s.card, { backgroundColor: t.card, borderColor: t.border }]}>
+        <Text style={[x.kt ? s.kt : s.ru, { color: t.text }]}>{x.kt ?? x.ru ?? ""}</Text>
+      </View>
+    );
   };
 
   let body: ReactNode;
@@ -112,10 +121,12 @@ export function ExerciseView({ exercise, onGraded, hideResult }: {
   }
 
   return (
-    <View style={{ gap: 14 }}>
-      <Text style={[s.hint, { color: t.muted }]}>{exercise.title || hint}</Text>
+    <View style={{ gap: 14, flexGrow: 1 }}>
+      {above}
+      <Text style={[s.heading, { color: t.text }]}>{exercise.title || hint}</Text>
       {body}
-      {result ? (!hideResult && <ResultBanner result={result} />) : <Button title="Проверить" onPress={check} />}
+      {hideResult && <View style={{ flex: 1, minHeight: 12 }} />}
+      {result ? (!hideResult && <ResultBanner result={result} />) : <Button title={hideResult ? "ПРОВЕРИТЬ" : "Проверить"} onPress={check} />}
     </View>
   );
 }
@@ -125,10 +136,12 @@ function Choice({ label, selected, state, disabled, onPress }: {
 }) {
   const t = useTheme();
   const border = state === "right" ? t.ok : state === "wrong" ? t.danger : selected ? t.primary : t.border;
+  const bg = state === "right" ? t.okSoft : state === "wrong" ? t.dangerSoft : selected ? t.primarySoft : t.card;
   return (
     <Pressable accessibilityRole="button" accessibilityState={{ selected }} onPress={onPress} disabled={disabled}
-      style={[s.option, { borderColor: border, backgroundColor: t.card, borderWidth: selected || state ? 2 : 1 }]}>
-      <Text style={{ fontSize: 17, color: t.text }}>{label}</Text>
+      style={[s.option, { borderColor: border, backgroundColor: bg, borderWidth: 1.5, borderBottomWidth: 3, flexDirection: "row", justifyContent: "space-between" }]}>
+      <Text style={{ fontSize: 17, color: t.text, fontWeight: selected ? "600" : "400" }}>{label}</Text>
+      {selected && !state && <Text style={{ fontSize: 17, color: t.primary }}>✓</Text>}
     </Pressable>
   );
 }
@@ -147,7 +160,7 @@ function Assemble({ units, words, prompt, disabled, onChange }: { units: string[
           {picked.map((i) => (
             <Pressable key={i} disabled={disabled} onPress={() => set(picked.filter((x) => x !== i))}
               style={[s.tile, { borderColor: t.border, backgroundColor: t.card, borderBottomWidth: 3 }]}>
-              <Text style={{ fontSize: 18, color: t.text }}>{units[i]}</Text>
+              <Text style={{ fontSize: 18, fontWeight: "600", color: t.text }}>{units[i]}</Text>
             </Pressable>
           ))}
         </View>
@@ -160,8 +173,8 @@ function Assemble({ units, words, prompt, disabled, onChange }: { units: string[
       <View style={s.wrap}>
         {units.map((u, i) => (
           <Pressable key={i} disabled={disabled || picked.includes(i)} onPress={() => set([...picked, i])}
-            style={[s.tile, { borderColor: t.border, backgroundColor: t.card, borderBottomWidth: 3, opacity: picked.includes(i) ? 0.3 : 1 }]}>
-            <Text style={{ fontSize: 18, color: t.text }}>{u}</Text>
+            style={[s.tile, { borderColor: t.border, backgroundColor: picked.includes(i) ? t.border : t.card, borderBottomWidth: 3 }]}>
+            <Text style={{ fontSize: 18, fontWeight: "600", color: picked.includes(i) ? "transparent" : t.text }}>{u}</Text>
           </Pressable>
         ))}
       </View>
@@ -273,7 +286,8 @@ export function ResultBanner({ result }: { result: Grade }) {
 }
 
 const s = StyleSheet.create({
-  hint: { fontSize: 14 },
+  heading: { fontSize: 20, fontWeight: "700", lineHeight: 26 },
+  card: { borderWidth: 1, borderRadius: 14, paddingVertical: 12, paddingHorizontal: 14 },
   kt: { fontSize: 28, fontWeight: "700" },
   ru: { fontSize: 20, fontWeight: "600" },
   input: { minHeight: 52, borderWidth: 2, borderRadius: 12, paddingHorizontal: 14, fontSize: 18 },

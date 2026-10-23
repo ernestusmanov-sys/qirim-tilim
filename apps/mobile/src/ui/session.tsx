@@ -8,7 +8,7 @@ import { useData } from "@/lib/data";
 import type { Step } from "@/lib/engine";
 import { BlockView } from "./blocks";
 import { ExerciseView } from "./exercise";
-import { Button } from "./kit";
+import { Button, column } from "./kit";
 import { useTheme } from "./theme";
 
 export interface SessionStats { right: number; total: number; xp: number; ms: number }
@@ -61,16 +61,17 @@ export function SessionPlayer({ steps, requeue, source, lessonId, releaseVersion
     if (!g.correct && requeue && !step.again) setQueue((q) => [...q, { kind: "exercise", exercise: ex, again: true }]);
     const events = answerEvents({ exercise: ex, outcome: g.outcome as GradeOutcome, responseMs: ms, answer: text, source, lessonId, releaseVersion });
     stats.current.xp += events.reduce((a, e) => a + xpForAnswer(e.outcome as GradeOutcome), 0);
-    for (const e of events) await data.record(e);
+    await data.record(events);
   }
 
   const next = () => { setResult(null); setI(i + 1); };
   const wrong = !!result && !result.correct;
   const tone = !result ? t.ok : result.correct ? (result.outcome === "typo_tolerant" ? t.accent : t.ok) : t.danger;
+  const soft = !result ? t.okSoft : result.correct ? (result.outcome === "typo_tolerant" ? t.accentSoft : t.okSoft) : t.dangerSoft;
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }}>
-      <View style={{ paddingHorizontal: 20, paddingTop: 8, gap: 6 }}>
+      <View style={[{ paddingHorizontal: 20, paddingTop: 8, gap: 6 }, column]}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
           <Text accessibilityRole="button" accessibilityLabel="Закрыть" onPress={onClose} style={{ fontSize: 22, color: t.muted, paddingRight: 4 }}>✕</Text>
           <View style={{ flex: 1, height: 12, borderRadius: 6, backgroundColor: t.border, overflow: "hidden" }}>
@@ -79,7 +80,7 @@ export function SessionPlayer({ steps, requeue, source, lessonId, releaseVersion
         </View>
         {combo >= 3 && <Text style={{ color: t.accent, fontWeight: "700", fontSize: 13 }}>{combo} подряд верно</Text>}
       </View>
-      <ScrollView contentContainerStyle={{ padding: 20, gap: 16, flexGrow: 1 }} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={[{ padding: 20, gap: 16, flexGrow: 1 }, column]} keyboardShouldPersistTaps="handled">
         {step.kind === "info" ? (
           <>
             <BlockView block={step.block} />
@@ -88,32 +89,32 @@ export function SessionPlayer({ steps, requeue, source, lessonId, releaseVersion
           </>
         ) : (
           <>
-            {step.again && <Text style={{ color: t.danger, fontWeight: "700", fontSize: 12, letterSpacing: 0.6 }}>ОШИБКА — ЕЩЁ РАЗ</Text>}
-            {step.intro && !step.again && (
-              <View style={{ gap: 4 }}>
-                <Text style={{ color: t.accent, fontWeight: "700", fontSize: 12, letterSpacing: 0.8 }}>◆ {step.intro.what === "word" ? "НОВОЕ СЛОВО" : "НОВАЯ ФРАЗА"}</Text>
-                <View style={{ backgroundColor: t.card, borderColor: t.border, borderWidth: 1, borderRadius: 14, padding: 14, gap: 2 }}>
-                  <Text style={{ fontSize: step.intro.what === "word" ? 30 : 22, fontWeight: "800", color: t.text }}>{step.intro.lemma}</Text>
-                  <Text style={{ fontSize: 16, color: t.muted }}>{step.intro.ru}</Text>
-                </View>
-              </View>
-            )}
             <ExerciseView key={`${i}:${step.exercise.id}`} exercise={step.exercise} hideResult
+              above={step.again ? <Text style={{ color: t.danger, fontWeight: "700", fontSize: 12, letterSpacing: 0.6 }}>ОШИБКА — ЕЩЁ РАЗ</Text>
+                : step.intro ? <Text style={{ color: t.accent, fontWeight: "700", fontSize: 12, letterSpacing: 0.8 }}>◆ {step.intro.what === "word" ? "НОВОЕ СЛОВО" : "НОВАЯ ФРАЗА"}</Text>
+                : undefined}
+              promptNode={step.intro && !step.again ? (
+                <View style={{ backgroundColor: t.card, borderColor: t.border, borderWidth: 1, borderRadius: 14, paddingVertical: 12, paddingHorizontal: 14, gap: 2 }}>
+                  <Text style={{ alignSelf: "flex-start", fontSize: step.intro.what === "word" ? 28 : 22, fontWeight: "700", color: t.text,
+                    borderBottomWidth: 2, borderBottomColor: t.accent, borderStyle: "dashed" }}>{step.intro.lemma}</Text>
+                  <Text style={{ fontSize: 15, color: t.muted }}>{step.intro.ru}</Text>
+                </View>
+              ) : undefined}
               onGraded={(g, _r, ms, text) => void onGraded(g, ms, text)} />
-            <View style={{ flex: 1 }} />
           </>
         )}
       </ScrollView>
       {result && (
-        <Animated.View style={{ backgroundColor: t.card, borderTopWidth: 3, borderTopColor: tone, padding: 20, gap: 8,
-          transform: [{ translateY: slide.interpolate({ inputRange: [0, 1], outputRange: [80, 0] }) }] }}>
-          <Text style={{ fontSize: 19, fontWeight: "800", color: tone }}>{title(result)}</Text>
-          {!!result.expected && result.outcome !== "primary" && (
-            <Text style={{ fontSize: 16, color: t.text }}>Правильно: <Text style={{ fontWeight: "700" }}>{result.expected}</Text></Text>
-          )}
-          {!!result.hint && <Text style={{ fontSize: 15, color: t.muted }}>{result.hint}</Text>}
-          {wrong && requeue && step.kind === "exercise" && !step.again && <Text style={{ fontSize: 14, color: t.muted }}>Это задание будет ещё раз в конце урока</Text>}
-          <Button title="Дальше" onPress={next} />
+        <Animated.View style={{ backgroundColor: soft, transform: [{ translateY: slide.interpolate({ inputRange: [0, 1], outputRange: [80, 0] }) }] }}>
+          <View style={[{ padding: 20, gap: 8 }, column]}>
+            <Text style={{ fontSize: 19, fontWeight: "800", color: tone }}>{title(result)}</Text>
+            {!!result.expected && result.outcome !== "primary" && (
+              <Text style={{ fontSize: 16, color: tone }}>Правильно: <Text style={{ fontWeight: "700" }}>{result.expected}</Text></Text>
+            )}
+            {!!result.hint && <Text style={{ fontSize: 15, color: tone }}>{result.hint}</Text>}
+            {wrong && requeue && step.kind === "exercise" && !step.again && <Text style={{ fontSize: 14, color: tone }}>Это задание будет ещё раз в конце урока</Text>}
+            <Button title="ДАЛЬШЕ" color={tone} onPress={next} />
+          </View>
         </Animated.View>
       )}
     </SafeAreaView>
