@@ -1,5 +1,6 @@
 import { levelForXp } from "@qirim/srs";
-import { Linking, RefreshControl, ScrollView, Text, View } from "react-native";
+import { Linking, RefreshControl, ScrollView, View } from "react-native";
+import { Text } from "@/ui/text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { isTrustedUpdateUrl } from "@/lib/api";
 import { useData } from "@/lib/data";

@@ -1,5 +1,6 @@
 import { ReactNode } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, TextInputProps, View, ViewStyle } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, TextInputProps, View, ViewStyle } from "react-native";
+import { Text, TextInput } from "./text";
 import { useTheme } from "./theme";
 
 /** Небольшой набор элементов интерфейса — одинаковый вид на всех экранах. */

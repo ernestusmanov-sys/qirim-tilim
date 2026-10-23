@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
-import { AccessibilityInfo, Animated, Text, View } from "react-native";
+import { AccessibilityInfo, Animated, View } from "react-native";
+import { DISPLAY, Text } from "./text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useData } from "@/lib/data";
 import { Body, Button, column } from "./kit";
@@ -31,7 +32,7 @@ export function Summary({ heading, subtitle, stats, bonusXp = 0, note, added = 0
 
   return (
     <SafeAreaView style={[{ flex: 1, backgroundColor: t.bg, padding: 20, gap: 14, justifyContent: "center" }, column]}>
-      <Animated.Text style={{ fontSize: 28, fontWeight: "800", color: t.accent, textAlign: "center", transform: [{ scale: pop }] }}>{heading}</Animated.Text>
+      <Animated.Text style={{ fontSize: 28, fontFamily: DISPLAY, color: t.accent, textAlign: "center", transform: [{ scale: pop }] }}>{heading}</Animated.Text>
       {!!subtitle && <Text style={{ textAlign: "center", color: t.muted, fontSize: 15 }}>{subtitle}</Text>}
       <View style={{ flexDirection: "row", gap: 8 }}>
         <Stat label="XP" value={`+${stats.xp + bonusXp}`} color={t.accent} />

@@ -1,7 +1,8 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import { useEffect, useState } from "react";
-import { ScrollView, Text, View } from "react-native";
+import { ScrollView, View } from "react-native";
+import { Text } from "@/ui/text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useData } from "@/lib/data";
 import { DictWord, shownTranslations, withStress } from "@/lib/dictionary";

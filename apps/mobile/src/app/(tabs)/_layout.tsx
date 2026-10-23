@@ -1,5 +1,6 @@
 import { Redirect, Tabs } from "expo-router";
-import { ColorValue, Text } from "react-native";
+import { ColorValue } from "react-native";
+import { Text } from "@/ui/text";
 import { useSession } from "@/lib/session";
 import { useTheme } from "@/ui/theme";
 
@@ -12,7 +13,7 @@ export default function TabsLayout() {
   return (
     <Tabs screenOptions={{
       headerShown: false, tabBarActiveTintColor: t.primary, tabBarInactiveTintColor: t.muted,
-      tabBarStyle: { backgroundColor: t.card, borderTopColor: t.border }, sceneStyle: { backgroundColor: t.bg },
+      tabBarStyle: { backgroundColor: t.card, borderTopColor: t.border }, tabBarLabelStyle: { fontFamily: "GolosText_500Medium" }, sceneStyle: { backgroundColor: t.bg },
     }}>
       <Tabs.Screen name="course" options={{ title: "Учёба", tabBarIcon: icon("◆") }} />
       <Tabs.Screen name="words" options={{ title: "Мои слова", tabBarIcon: icon("★") }} />

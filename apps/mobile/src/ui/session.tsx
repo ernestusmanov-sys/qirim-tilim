@@ -1,7 +1,8 @@
 import type { Grade } from "@qirim/answer-check";
 import { GradeOutcome, xpForAnswer } from "@qirim/srs";
 import { useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Animated, ScrollView, Text, View } from "react-native";
+import { AccessibilityInfo, Animated, ScrollView, View } from "react-native";
+import { Text } from "./text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { answerEvents } from "@/lib/answers";
 import { useData } from "@/lib/data";
@@ -95,8 +96,10 @@ export function SessionPlayer({ steps, requeue, source, lessonId, releaseVersion
                 : undefined}
               promptNode={step.intro && !step.again ? (
                 <View style={{ backgroundColor: t.card, borderColor: t.border, borderWidth: 1, borderRadius: 14, paddingVertical: 12, paddingHorizontal: 14, gap: 2 }}>
-                  <Text style={{ alignSelf: "flex-start", fontSize: step.intro.what === "word" ? 28 : 22, fontWeight: "700", color: t.text,
-                    borderBottomWidth: 2, borderBottomColor: t.accent, borderStyle: "dashed" }}>{step.intro.lemma}</Text>
+                  {/* золотая черта под новым словом, как на макете (пунктир на Android рисуется рваным) */}
+                  <View style={{ alignSelf: "flex-start", borderBottomWidth: 2, borderBottomColor: t.accent, paddingBottom: 1 }}>
+                    <Text style={{ fontSize: step.intro.what === "word" ? 28 : 22, fontWeight: "700", color: t.text }}>{step.intro.lemma}</Text>
+                  </View>
                   <Text style={{ fontSize: 15, color: t.muted }}>{step.intro.ru}</Text>
                 </View>
               ) : undefined}

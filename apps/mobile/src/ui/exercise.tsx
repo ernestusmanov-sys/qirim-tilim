@@ -1,6 +1,7 @@
 import { grade, Grade, Presented, Response } from "@qirim/answer-check";
 import { ReactNode, useMemo, useRef, useState } from "react";
-import { Image, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Image, Pressable, StyleSheet, View } from "react-native";
+import { Text, TextInput } from "./text";
 import { getBaseUrl } from "@/lib/api";
 import type { SnapshotExercise } from "@/lib/course";
 import { Body, Button } from "./kit";

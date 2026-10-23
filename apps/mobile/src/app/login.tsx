@@ -1,6 +1,7 @@
 import { router } from "expo-router";
 import { useState } from "react";
-import { KeyboardAvoidingView, ScrollView, Text, View } from "react-native";
+import { KeyboardAvoidingView, ScrollView, View } from "react-native";
+import { Text } from "@/ui/text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ALLOW_HTTP, ApiError, OfflineError } from "@/lib/api";
 import { useSession } from "@/lib/session";

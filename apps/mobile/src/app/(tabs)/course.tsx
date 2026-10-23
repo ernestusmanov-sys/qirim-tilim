@@ -1,6 +1,7 @@
 import { router } from "expo-router";
 import { ComponentRef, useMemo, useRef } from "react";
-import { Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
+import { Pressable, RefreshControl, ScrollView, View } from "react-native";
+import { Text } from "@/ui/text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { flatten, lessonStatuses } from "@/lib/course";
 import { useData } from "@/lib/data";

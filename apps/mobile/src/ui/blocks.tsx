@@ -1,4 +1,5 @@
-import { Image, Linking, Text, View } from "react-native";
+import { Image, Linking, View } from "react-native";
+import { Text } from "./text";
 import { getBaseUrl } from "@/lib/api";
 import type { Block } from "@/lib/course";
 import { Body, Card } from "./kit";

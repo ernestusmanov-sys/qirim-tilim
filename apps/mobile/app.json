@@ -2,14 +2,14 @@
   "expo": {
     "name": "Qırım Tilim",
     "slug": "qirim-tilim",
-    "version": "0.3.2",
+    "version": "0.3.3",
     "scheme": "qirimtilim",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "android": {
       "package": "org.qirimtilim.app",
-      "versionCode": 9,
+      "versionCode": 10,
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -30,7 +30,19 @@
           }
         }
       ],
-      "./plugins/with-release-signing"
+      "./plugins/with-release-signing",
+      [
+        "expo-font",
+        {
+          "fonts": [
+            "./assets/fonts/GolosText_400Regular.ttf",
+            "./assets/fonts/GolosText_500Medium.ttf",
+            "./assets/fonts/GolosText_600SemiBold.ttf",
+            "./assets/fonts/GolosText_700Bold.ttf",
+            "./assets/fonts/Unbounded_700Bold.ttf"
+          ]
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

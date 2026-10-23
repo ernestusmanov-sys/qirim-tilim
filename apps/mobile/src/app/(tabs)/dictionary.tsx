@@ -1,7 +1,8 @@
 import { router } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import { useEffect, useState } from "react";
-import { FlatList, Pressable, Text, TextInput, View } from "react-native";
+import { FlatList, Pressable, View } from "react-native";
+import { Text, TextInput } from "@/ui/text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useData } from "@/lib/data";
 import { DictWord, normalizeSearch, rank, shownTranslations, withStress } from "@/lib/dictionary";
