@@ -36,7 +36,9 @@ function makeClassifier(entries) {
     return false;
   };
   const ruLike = (w) => ru.has(w) && !KT_MARK.test(w) && !kt.has(w);
-  return { ktLike, ruLike };
+  // заимствование: и заглавие КРУ, и частое слово русских переводов («образ», «муфлон»)
+  const loan = (w) => kt.has(w) && (ruCount.get(w) ?? 0) >= 5 && !KT_MARK.test(w);
+  return { ktLike, ruLike, loan };
 }
 
 /** Фразы «kt — ru» из текста статьи с формами слова lemma. */
@@ -54,7 +56,8 @@ function phrasesFrom(body, lemma, cls, max = 3) {
     while (cut < words.length && (cls.ktLike(norm(words[cut])) || /^[(),–-]+$/.test(words[cut]))) cut++;
     // Русское служебное слово на стыке уходит в русскую часть: «оларда у них» → «оларда» — «у них», «шимдиге къадар
     // до сих пор» → «шимдиге къадар» — «до сих пор». Слово со знаком в конце («не о?») — конец крымскотатарской фразы.
-    while (cut > 0 && cut < words.length && RU_STOP.has(norm(words[cut - 1])) && !/[?!.,:]$/.test(words[cut - 1])) cut--;
+    while (cut > 0 && cut < words.length && !/[?!.,:]$/.test(words[cut - 1])
+      && (RU_STOP.has(norm(words[cut - 1])) || (cls.loan(norm(words[cut - 1])) && cls.ruLike(norm(words[cut]))))) cut--;
     const rest = words.slice(cut).map(norm).filter(Boolean);
     if (!rest.length || rest.some((x) => cls.ktLike(x) && !RU_STOP.has(x)) || !rest.some((x) => cls.ruLike(x))) continue;
     // первое слово русской части должно быть узнаваемо русским — иначе граница не найдена («эки адам олып вдвоём»:
@@ -64,6 +67,7 @@ function phrasesFrom(body, lemma, cls, max = 3) {
     const kt = words.slice(0, cut).join(" ").replace(/[,:]$/, "");
     const ru = words.slice(cut).join(" ").replace(/[.;,]$/, "").trim();
     const ktWords = kt.toLowerCase().split(/\s+/);
+    if (ktWords.some((w) => /^[а-яё]{2,6}\.$/.test(w))) continue;   // помета «астр.», «бот.» в конце
     if (!ktWords.every((w) => cls.ktLike(w.replace(/[^а-яёъь-]/g, "")) || /^[(),-]+$/.test(w))) continue;
     if (!ktWords.some((w) => w.replace(/[^а-яёъь-]/g, "").startsWith(stem.length >= 3 ? stem : lemma.toLowerCase()))) continue;
     const bal = (s) => (s.match(/\(/g) ?? []).length === (s.match(/\)/g) ?? []).length;
