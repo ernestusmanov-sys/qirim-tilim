@@ -23,6 +23,11 @@ const TICK_MS = 60_000;
 const QUIET_MS = 30_000;
 /** Но не дольше этого: при непрерывной правке пакет всё равно обновится. */
 const MAX_WAIT_MS = 5 * 60_000;
+/**
+ * После неудачной сборки — пауза. Без неё стенд повторял сборку каждые 3 минуты, каждая оборванная запись
+ * пакета оставляла в базе десятки мегабайт, и диск общего Postgres (1 ГБ) переполнился (2026-10-28).
+ */
+const RETRY_MS = 60 * 60_000;
 
 export interface DictionaryBody { version: string; gzip: Buffer }
 export interface DictionarySqlite { version: string; gzip: Buffer }
@@ -78,6 +83,8 @@ export class DictionaryPackages implements OnModuleInit, OnModuleDestroy {
   private memorySqlite: DictionarySqlite | null = null;
   /** Последнее увиденное значение счётчика и когда оно поменялось — для «затишья». */
   private seen = { seq: -1, at: 0, pendingSince: 0 };
+  /** Когда последняя сборка упала (0 — не падала). */
+  private failedAt = 0;
 
   constructor(@Inject(DbService) private readonly db: DbService) {}
 
@@ -109,6 +116,7 @@ export class DictionaryPackages implements OnModuleInit, OnModuleDestroy {
    */
   async tick(opts: { force?: boolean; now?: number } = {}): Promise<"fresh" | "waiting" | "built"> {
     const now = opts.now ?? Date.now();
+    if (!opts.force && this.failedAt && now - this.failedAt < RETRY_MS) return "waiting";
     const seq = await this.changeSeq();
     const last = await this.latest();
     // Пакет собран до 0033 (без базы SQLite) — пересобрать сразу, не дожидаясь правок словаря.
@@ -130,7 +138,9 @@ export class DictionaryPackages implements OnModuleInit, OnModuleDestroy {
 
   /** Одна сборка за раз: параллельные вызовы ждут её. */
   build(): Promise<void> {
-    this.building ??= this.doBuild().finally(() => { this.building = null; });
+    this.building ??= this.doBuild()
+      .then(() => { this.failedAt = 0; }, (e) => { this.failedAt = Date.now(); throw e; })
+      .finally(() => { this.building = null; });
     return this.building;
   }
 
