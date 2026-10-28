@@ -1,5 +1,10 @@
 import { Inject, Injectable, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
-import { createHash } from "node:crypto";
+import { SEARCH_FORMAT, SearchableWord, searchText } from "@qirim/answer-check";
+import { createHash, randomUUID } from "node:crypto";
+import { readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 import { gunzip, gzip } from "node:zlib";
 import { DbService } from "../db/db.service";
@@ -17,6 +22,7 @@ const QUIET_MS = 30_000;
 const MAX_WAIT_MS = 5 * 60_000;
 
 export interface DictionaryBody { version: string; gzip: Buffer }
+export interface DictionarySqlite { version: string; gzip: Buffer }
 
 type Sense = { id: string; order?: number; labels: string[] | null; government_ru: string | null; gloss: string | null;
   translations: Array<{ text: string; kind: string; usage_label: string | null }> };
@@ -66,6 +72,7 @@ export class DictionaryPackages implements OnModuleInit, OnModuleDestroy {
   private timer: NodeJS.Timeout | null = null;
   private building: Promise<void> | null = null;
   private memory: DictionaryBody | null = null;
+  private memorySqlite: DictionarySqlite | null = null;
   /** Последнее увиденное значение счётчика и когда оно поменялось — для «затишья». */
   private seen = { seq: -1, at: 0, pendingSince: 0 };
 
@@ -88,9 +95,9 @@ export class DictionaryPackages implements OnModuleInit, OnModuleDestroy {
   }
 
   private async latest() {
-    const [p] = await this.db.query<{ version: string; built_from: string }>(
-      "SELECT version, built_from FROM content.dictionary_packages ORDER BY built_at DESC LIMIT 1");
-    return p ? { version: p.version, built_from: Number(p.built_from) } : null;
+    const [p] = await this.db.query<{ version: string; built_from: string; has_sqlite: boolean }>(
+      "SELECT version, built_from, sqlite_gzip IS NOT NULL AS has_sqlite FROM content.dictionary_packages ORDER BY built_at DESC LIMIT 1");
+    return p ? { version: p.version, built_from: Number(p.built_from), has_sqlite: p.has_sqlite } : null;
   }
 
   /**
@@ -101,7 +108,12 @@ export class DictionaryPackages implements OnModuleInit, OnModuleDestroy {
     const now = opts.now ?? Date.now();
     const seq = await this.changeSeq();
     const last = await this.latest();
-    if (last && seq <= last.built_from) return "fresh";
+    // Пакет собран до 0033 (без базы SQLite) — пересобрать сразу, не дожидаясь правок словаря.
+    if (last && seq <= last.built_from && last.has_sqlite) return "fresh";
+    if (last && !last.has_sqlite) {
+      await this.build();
+      return "built";
+    }
     if (seq !== this.seen.seq) {
       this.seen = { seq, at: now, pendingSince: this.seen.pendingSince || now };
     }
@@ -137,59 +149,85 @@ export class DictionaryPackages implements OnModuleInit, OnModuleDestroy {
        ORDER BY l.language, l.lemma_cyrillic, l.homonym_index NULLS FIRST, l.id`)).map((r) => r.id);
     const parts: string[] = [];
     const sources = new Map<string, number>();
-    for (let i = 0; i < ids.length; i += CHUNK) {
-      const [{ j }] = await this.db.query<{ j: string }>(
-        `SELECT coalesce(json_agg(json_build_object('id', l.id, 'lang', l.language, 'lemma', l.lemma_cyrillic, 'homonym_index', l.homonym_index,
-              'kind', l.lexeme_kind, 'pos', l.part_of_speech, 'stress', l.stress_positions, 'grammar_note', l.grammar_note,
-              'senses', coalesce((SELECT jsonb_agg(jsonb_build_object('id', se.id, 'order', se.sense_order, 'labels', se.labels_raw,
-                        'government_ru', se.government_ru, 'gloss', se.gloss_ru,
-                        'translations', (SELECT coalesce(jsonb_agg(jsonb_build_object('text', t.text, 'kind', t.kind,
-                                            'usage_label', t.usage_label) ORDER BY t.kind DESC, t.text), '[]')
-                                         FROM lang.translations t WHERE t.sense_id = se.id AND t.review_status = 'approved'
-                                           AND t.language = 'ru'))
-                        ORDER BY se.sense_order)
-               FROM lang.senses se WHERE se.lexeme_id = l.id AND se.review_status = 'approved'), '[]'),
-              -- Статья словаря дословно (КРУ из dictionary.db, решение владельца 2026-10-18) — только из источников,
-              -- которые разрешено распространять (src.sources.redistribution_allowed, решение 5).
-              'articles', coalesce((SELECT jsonb_agg(e.body_raw ORDER BY e.ordinal)
-                FROM lang.attestations a JOIN src.source_entries e ON e.id = a.source_entry_id
-                JOIN src.sources s ON s.id = a.source_id
-                WHERE a.lexeme_id = l.id AND s.redistribution_allowed AND e.body_raw IS NOT NULL), '[]'),
-              'variants', coalesce((SELECT jsonb_agg(jsonb_build_object('text', v.text, 'kind', v.variant_kind,
-                          'source', (SELECT s.title FROM src.sources s WHERE s.id = v.attribution_source_id)) ORDER BY v.text)
-                FROM lang.lexeme_variants v WHERE v.lexeme_id = l.id AND v.review_status = 'approved'), '[]'),
-              'sources', coalesce((SELECT jsonb_agg(DISTINCT s.title) FROM (
-                  SELECT a.source_id FROM lang.attestations a WHERE a.lexeme_id = l.id
-                  UNION SELECT a.source_id FROM lang.attestations a JOIN lang.senses se ON se.id = a.sense_id WHERE se.lexeme_id = l.id
-                ) x JOIN src.sources s ON s.id = x.source_id), '[]'))
-              ORDER BY l.language, l.lemma_cyrillic, l.homonym_index NULLS FIRST, l.id), '[]')::text AS j
-         FROM lang.lexemes l WHERE l.id = ANY($1::uuid[])
-           -- условие публикации ещё раз: слово могли снять с утверждения между запросами
-           AND l.review_status = 'approved'
-           AND (EXISTS (SELECT 1 FROM lang.senses se WHERE se.lexeme_id = l.id AND se.review_status = 'approved')
-                OR EXISTS (SELECT 1 FROM lang.attestations a JOIN src.sources s ON s.id = a.source_id
-                           WHERE a.lexeme_id = l.id AND a.source_entry_id IS NOT NULL AND s.redistribution_allowed))`, [ids.slice(i, i + CHUNK)]);
-      const words = (JSON.parse(j) as RawWord[]).map((w) => compact(w, sources));
-      if (words.length) parts.push(JSON.stringify(words).slice(1, -1));   // без [ ]: части склеиваются в один массив
+    // Те же столбцы, что в базе телефона (apps/mobile/src/lib/db.ts): телефон переносит строки одним INSERT … SELECT.
+    // Без первичного ключа: телефон строит свой, а индекс в файле — лишние 2 МБ при скачивании (9,6 МБ вместо 11,9).
+    const file = join(tmpdir(), `qirim-dictionary-${randomUUID()}.db`);
+    const lite = new DatabaseSync(file);
+    lite.exec(`PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF;
+      CREATE TABLE dictionary (id TEXT NOT NULL, lemma TEXT NOT NULL, search TEXT NOT NULL, data TEXT NOT NULL);
+      CREATE TABLE meta (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);`);
+    const row = lite.prepare("INSERT INTO dictionary(id, lemma, search, data) VALUES (?, ?, ?, ?)");
+    try {
+      for (let i = 0; i < ids.length; i += CHUNK) {
+        const [{ j }] = await this.db.query<{ j: string }>(
+          `SELECT coalesce(json_agg(json_build_object('id', l.id, 'lang', l.language, 'lemma', l.lemma_cyrillic, 'homonym_index', l.homonym_index,
+                'kind', l.lexeme_kind, 'pos', l.part_of_speech, 'stress', l.stress_positions, 'grammar_note', l.grammar_note,
+                'senses', coalesce((SELECT jsonb_agg(jsonb_build_object('id', se.id, 'order', se.sense_order, 'labels', se.labels_raw,
+                          'government_ru', se.government_ru, 'gloss', se.gloss_ru,
+                          'translations', (SELECT coalesce(jsonb_agg(jsonb_build_object('text', t.text, 'kind', t.kind,
+                                              'usage_label', t.usage_label) ORDER BY t.kind DESC, t.text), '[]')
+                                           FROM lang.translations t WHERE t.sense_id = se.id AND t.review_status = 'approved'
+                                             AND t.language = 'ru'))
+                          ORDER BY se.sense_order)
+                 FROM lang.senses se WHERE se.lexeme_id = l.id AND se.review_status = 'approved'), '[]'),
+                -- Статья словаря дословно (КРУ из dictionary.db, решение владельца 2026-10-18) — только из источников,
+                -- которые разрешено распространять (src.sources.redistribution_allowed, решение 5).
+                'articles', coalesce((SELECT jsonb_agg(e.body_raw ORDER BY e.ordinal)
+                  FROM lang.attestations a JOIN src.source_entries e ON e.id = a.source_entry_id
+                  JOIN src.sources s ON s.id = a.source_id
+                  WHERE a.lexeme_id = l.id AND s.redistribution_allowed AND e.body_raw IS NOT NULL), '[]'),
+                'variants', coalesce((SELECT jsonb_agg(jsonb_build_object('text', v.text, 'kind', v.variant_kind,
+                            'source', (SELECT s.title FROM src.sources s WHERE s.id = v.attribution_source_id)) ORDER BY v.text)
+                  FROM lang.lexeme_variants v WHERE v.lexeme_id = l.id AND v.review_status = 'approved'), '[]'),
+                'sources', coalesce((SELECT jsonb_agg(DISTINCT s.title) FROM (
+                    SELECT a.source_id FROM lang.attestations a WHERE a.lexeme_id = l.id
+                    UNION SELECT a.source_id FROM lang.attestations a JOIN lang.senses se ON se.id = a.sense_id WHERE se.lexeme_id = l.id
+                  ) x JOIN src.sources s ON s.id = x.source_id), '[]'))
+                ORDER BY l.language, l.lemma_cyrillic, l.homonym_index NULLS FIRST, l.id), '[]')::text AS j
+           FROM lang.lexemes l WHERE l.id = ANY($1::uuid[])
+             -- условие публикации ещё раз: слово могли снять с утверждения между запросами
+             AND l.review_status = 'approved'
+             AND (EXISTS (SELECT 1 FROM lang.senses se WHERE se.lexeme_id = l.id AND se.review_status = 'approved')
+                  OR EXISTS (SELECT 1 FROM lang.attestations a JOIN src.sources s ON s.id = a.source_id
+                             WHERE a.lexeme_id = l.id AND a.source_entry_id IS NOT NULL AND s.redistribution_allowed))`, [ids.slice(i, i + CHUNK)]);
+        const words = (JSON.parse(j) as RawWord[]).map((w) => compact(w, sources));
+        if (words.length) parts.push(JSON.stringify(words).slice(1, -1));   // без [ ]: части склеиваются в один массив
+        lite.exec("BEGIN");
+        for (const w of words) {
+          row.run(w.id as string, w.lemma as string, searchText(w as unknown as SearchableWord), JSON.stringify(w));
+        }
+        lite.exec("COMMIT");
+      }
+      const words = `[${parts.join(",")}]`;
+      const sourceList = JSON.stringify([...sources.keys()]);
+      const version = createHash("sha256").update(sourceList).update(words).digest("hex").slice(0, 16);
+      const json = Buffer.from(`{"version":${JSON.stringify(version)},"generated_at":${JSON.stringify(new Date().toISOString())},"sources":${sourceList},"words":${words}}`);
+      const meta = lite.prepare("INSERT INTO meta(key, value) VALUES (?, ?)");
+      meta.run("version", JSON.stringify(version));
+      meta.run("sources", sourceList);
+      meta.run("search_format", JSON.stringify(SEARCH_FORMAT));
+      lite.close();
+      // Сжатие — в пуле потоков zlib: десятки мегабайт не блокируют остальные запросы.
+      const packed = await gzipAsync(json, { level: 6 });
+      const sqlite = await gzipAsync(await readFile(file), { level: 9 });
+      await this.db.transaction(async (c) => {
+        await c.query(
+          `INSERT INTO content.dictionary_packages(version, built_from, build_ms, words, json_bytes, gzip, sqlite_gzip)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)
+           ON CONFLICT (version) DO UPDATE SET built_from = EXCLUDED.built_from, built_at = now(), sqlite_gzip = EXCLUDED.sqlite_gzip`,
+          [version, from, Date.now() - started, ids.length, json.length, packed, sqlite]);
+        await c.query(
+          `DELETE FROM content.dictionary_packages WHERE version NOT IN (
+             SELECT version FROM content.dictionary_packages ORDER BY built_at DESC LIMIT 2)`);
+      });
+      this.memory = { version, gzip: packed };
+      this.memorySqlite = { version, gzip: sqlite };
+      console.log(`Словарный пакет ${version}: ${ids.length} слов, ${(packed.length / 1e6).toFixed(1)} МБ gzip, `
+        + `SQLite ${(sqlite.length / 1e6).toFixed(1)} МБ gzip, ${Date.now() - started} мс`);
+    } finally {
+      if (lite.isOpen) lite.close();
+      await rm(file, { force: true });
     }
-    const words = `[${parts.join(",")}]`;
-    const sourceList = JSON.stringify([...sources.keys()]);
-    const version = createHash("sha256").update(sourceList).update(words).digest("hex").slice(0, 16);
-    const json = Buffer.from(`{"version":${JSON.stringify(version)},"generated_at":${JSON.stringify(new Date().toISOString())},"sources":${sourceList},"words":${words}}`);
-    // Сжатие — в пуле потоков zlib: десятки мегабайт не блокируют остальные запросы.
-    const packed = await gzipAsync(json, { level: 6 });
-    await this.db.transaction(async (c) => {
-      await c.query(
-        `INSERT INTO content.dictionary_packages(version, built_from, build_ms, words, json_bytes, gzip)
-         VALUES ($1, $2, $3, $4, $5, $6)
-         ON CONFLICT (version) DO UPDATE SET built_from = EXCLUDED.built_from, built_at = now()`,
-        [version, from, Date.now() - started, ids.length, json.length, packed]);
-      await c.query(
-        `DELETE FROM content.dictionary_packages WHERE version NOT IN (
-           SELECT version FROM content.dictionary_packages ORDER BY built_at DESC LIMIT 2)`);
-    });
-    this.memory = { version, gzip: packed };
-    console.log(`Словарный пакет ${version}: ${ids.length} слов, ${(packed.length / 1e6).toFixed(1)} МБ gzip, ${Date.now() - started} мс`);
   }
 
   /**
@@ -208,6 +246,25 @@ export class DictionaryPackages implements OnModuleInit, OnModuleDestroy {
       this.memory = { version: p.version, gzip: p.gzip };
     }
     return this.memory!;
+  }
+
+  /**
+   * Готовая база SQLite последнего пакета (gzip). null — пакет собран до 0033 и ещё не пересобран:
+   * приложение тогда берёт JSON.
+   */
+  async sqlite(): Promise<DictionarySqlite | null> {
+    const last = await this.latest();
+    if (!last) {
+      await this.build();
+      return this.memorySqlite;
+    }
+    if (!last.has_sqlite) return null;
+    if (this.memorySqlite?.version !== last.version) {
+      const [p] = await this.db.query<{ version: string; sqlite_gzip: Buffer }>(
+        "SELECT version, sqlite_gzip FROM content.dictionary_packages WHERE version = $1", [last.version]);
+      this.memorySqlite = { version: p.version, gzip: p.sqlite_gzip };
+    }
+    return this.memorySqlite;
   }
 
   /** Для клиентов без gzip (их почти нет) — распаковать на лету. */

@@ -8,7 +8,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { findLesson } from "@/lib/course";
 import { useData } from "@/lib/data";
 import type { DictWord } from "@/lib/dictionary";
-import { lessonPhrases, phraseTilesExercise, phraseTokens, snapshotWords, Step } from "@/lib/engine";
+import { phraseTilesExercise, taughtPhrases, phraseTokens, snapshotWords, Step } from "@/lib/engine";
 import { pickTrainer, ReviewItem, Segment, segmentOf, Trainer, trainerExercise } from "@/lib/review";
 import { Body, Button, column, Title } from "@/ui/kit";
 import { SessionPlayer, SessionStats } from "@/ui/session";
@@ -63,7 +63,7 @@ export default function MyWords() {
     const snap = data.snapshot;
     if (!snap || !data.state) return [];
     return [...data.state.progress].filter(([, s]) => s === "completed")
-      .flatMap(([id]) => { const l = findLesson(snap, id); return l ? lessonPhrases(l) : []; });
+      .flatMap(([id]) => { const l = findLesson(snap, id); return l ? taughtPhrases(snap, l) : []; });
   }, [data.snapshot, data.state]);
 
   // Слова уроков известны из курса; словарь (долгий поиск) — только для добавленных кнопкой «Учить».

@@ -9,7 +9,7 @@ import type { Block, Lesson, Snapshot, SnapshotExercise } from "./course";
  * урока — как раньше, «пройден» после последней части. Чистые функции — покрыты тестами.
  */
 export const NEW_PER_PART = 5;
-export const PHRASES_PER_PART = 3;
+export const PHRASES_PER_PART = 2;
 /** «Проверка темы»: сдана — от 80% верных (решение владельца 2026-10-23). */
 export const TOPIC_PASS = 0.8;
 
@@ -94,6 +94,44 @@ export function lessonPhrases(lesson: Lesson): Phrase[] {
   return out;
 }
 
+/** Слово фразы — форма знакомого слова: «агъам» от «агъа», «кельди» от «кельмек» (основа без двух последних букв). */
+function formOf(token: string, lemma: string) {
+  const t = normalize(token);
+  const l = normalize(lemma);
+  if (t === l) return true;
+  if (l.length <= 3) return t.startsWith(l);
+  const base = l.replace(/(мек|макъ)$/, "");
+  return t.startsWith(base.length >= 3 && base !== l ? base : l.slice(0, Math.max(3, l.length - 1)));
+}
+
+const taughtCache = new WeakMap<Snapshot, Map<string, Phrase[]>>();
+
+/**
+ * Фразы, которые ученик может выучить в уроке (замечание владельца 2026-10-28: «фразы в уроке не изучаются, а в
+ * конце их требуется перевести»): в уроке со словами — только фразы, где каждое слово — форма слова этого или
+ * прежних уроков (по порядку курса); имя собственное (с заглавной не в начале) не мешает. Урок из одних фраз
+ * (приветствия) сам их и учит — его фразы все. Считается раз на снимок; тем же списком пользуются проверка темы
+ * и «Мои слова», так что там встречаются только фразы, которые уже вводились.
+ */
+export function taughtPhrases(s: Snapshot, lesson: Lesson): Phrase[] {
+  let byLesson = taughtCache.get(s);
+  if (!byLesson) {
+    byLesson = new Map();
+    const known: string[] = [];
+    for (const lv of s.levels) for (const sc of lv.sections) for (const tp of sc.topics) for (const l of tp.lessons) {
+      const words = lessonWords(l);
+      known.push(...words.map((w) => w.lemma));
+      const all = lessonPhrases(l);
+      const kept = words.length ? all.filter((p) => phraseTokens(p.kt).every((tok, i) =>
+        (i > 0 && /^\p{Lu}/u.test(tok)) || known.some((k) => formOf(tok, k)))) : all;
+      if (!words.length) known.push(...all.flatMap((p) => phraseTokens(p.kt)));
+      byLesson.set(l.id, kept);
+    }
+    taughtCache.set(s, byLesson);
+  }
+  return byLesson.get(lesson.id) ?? lessonPhrases(lesson);
+}
+
 /** Плитки слова: крымскотатарские «гъ», «къ», «нъ» и т. п. — одной плиткой. */
 export function wordUnits(lemma: string): string[] {
   const out: string[] = [];
@@ -111,10 +149,13 @@ function sizes(n: number, k: number) {
   return Array.from({ length: k }, (_, i) => Math.floor(n / k) + (i < n % k ? 1 : 0));
 }
 
-/** Части урока. Объяснения (правило, текст, диалог, картинки) — в первой части, свои упражнения автора — в последней. */
-export function planLesson(lesson: Lesson): PartPlan[] {
+/**
+ * Части урока. Объяснения (правило, текст, диалог, картинки) — в первой части, свои упражнения автора — в последней.
+ * phrases — фразы, которые урок учит (`taughtPhrases`); без них — все фразы урока (тесты). Число частей от фраз
+ * не зависит, пока в уроке есть слова, — путь (`partCount`) считается без снимка.
+ */
+export function planLesson(lesson: Lesson, phrases: Phrase[] = lessonPhrases(lesson)): PartPlan[] {
   const words = lessonWords(lesson);
-  const phrases = lessonPhrases(lesson);
   const info = lesson.blocks.filter((b) => INFO.has(b.type));
   const authored = lesson.blocks.filter((b) => b.type === "exercise")
     .map((b) => (b as unknown as { exercise: SnapshotExercise }).exercise)
@@ -124,13 +165,15 @@ export function planLesson(lesson: Lesson): PartPlan[] {
   let at = 0;
   for (const n of sizes(words.length, k)) { parts.push({ words: words.slice(at, at + n), phrases: [], info: [], authored: [] }); at += n; }
   if (words.length) {
-    // Фраза — в ту часть, где её слово (по основе), иначе по кругу; не больше трёх на часть.
+    // Фраза — не раньше части, где введено последнее её слово этого урока (иначе — по кругу); не больше двух на
+    // часть; места нет — в следующую часть, а нет и там — фраза не берётся.
     let rr = 0;
     for (const p of phrases) {
-      const toks = phraseTokens(p.kt).map((x) => normalize(x));
-      const stem = (l: string) => normalize(l).slice(0, Math.max(3, normalize(l).length - 1));
-      let i = parts.findIndex((pt) => pt.phrases.length < PHRASES_PER_PART && pt.words.some((w) => toks.some((t) => t.startsWith(stem(w.lemma)))));
-      if (i < 0) for (let j = 0; j < k && i < 0; j++, rr++) if (parts[rr % k].phrases.length < PHRASES_PER_PART) i = rr % k;
+      const toks = phraseTokens(p.kt);
+      const from = parts.reduce((m, pt, i) => (pt.words.some((w) => toks.some((t) => formOf(t, w.lemma))) ? i : m), -1);
+      let i = -1;
+      if (from >= 0) i = parts.findIndex((pt, j) => j >= from && pt.phrases.length < PHRASES_PER_PART);
+      else for (let j = 0; j < k && i < 0; j++, rr++) if (parts[rr % k].phrases.length < PHRASES_PER_PART) i = rr % k;
       if (i >= 0) parts[i].phrases.push(p);
     }
   } else {
@@ -232,11 +275,12 @@ function tilesExtra(lessonPhrasesAll: Phrase[], words: LessonWord[]) {
 
 /**
  * Задания части урока. Порядок: новые слова (каждое — в задании с подсказкой) → пары → собрать слово
- * → фраза → написать слова, между ними ещё фразы → упражнения автора. Номер задания — урок, часть и
- * шаг: ответ уходит на сервер с ним, а SRS получает значения слов (`trains`).
+ * → новые фразы (каждая — с подсказкой и переводом, «что это значит?») → написать слова, между ними
+ * собрать уже показанные фразы → упражнения автора. Фразу не просят собрать, пока её не показали.
+ * Номер задания — урок, часть и шаг: ответ уходит на сервер с ним, а SRS получает значения слов (`trains`).
  */
-export function buildPart(lesson: Lesson, part: number, pool: LessonWord[]): Step[] {
-  const plan = planLesson(lesson);
+export function buildPart(lesson: Lesson, part: number, pool: LessonWord[], phrases?: Phrase[]): Step[] {
+  const plan = planLesson(lesson, phrases);
   const pt = plan[Math.min(part, plan.length - 1)];
   const all = plan.flatMap((p) => p.words);
   const allPhrases = plan.flatMap((p) => p.phrases);
@@ -246,6 +290,8 @@ export function buildPart(lesson: Lesson, part: number, pool: LessonWord[]): Ste
     if (exercise) steps.push({ kind: "exercise", exercise, intro });
   };
   const extra = tilesExtra(allPhrases, all);
+  /** Фраза i показана заданием «что это значит?» (а не сразу в «собери»). */
+  const shown = (i: number) => steps.some((s) => s.kind === "exercise" && s.exercise.id === id(`pm:${i}`));
 
   if (pt.words.length) {
     for (const w of pt.words) {
@@ -253,16 +299,23 @@ export function buildPart(lesson: Lesson, part: number, pool: LessonWord[]): Ste
       push(ex ?? typeExercise(id(`new:${w.lexeme_id}`), w), { lemma: w.lemma, ru: w.ru, what: "word" });
     }
     push(matchExercise(id("match"), pt.words.length >= 3 ? pt.words : all.slice(0, Math.max(5, pt.words.length))));
-    const longest = [...pt.words].sort((a, b) => wordUnits(b.lemma).length - wordUnits(a.lemma).length)[0];
-    if (longest) push(assembleWordExercise(id(`build:${longest.lexeme_id}`), longest));
-    const [first, ...rest] = pt.phrases;
-    if (first) push(phraseTilesExercise(id("ph:0"), first, extra));
+    // «Соберите слово» — на каждое слово (владелец 2026-10-28), а не только на самое длинное.
+    for (const w of pt.words) push(assembleWordExercise(id(`build:${w.lexeme_id}`), w));
+    // Неверные варианты — переводы других фраз урока; их мало — добавляются переводы слов урока.
+    const others = allPhrases.length >= 4 ? allPhrases : [...allPhrases, ...all.map((w) => ({ kt: w.lemma, ru: w.ru }))];
+    pt.phrases.forEach((p, i) => {
+      const intro = { lemma: p.kt, ru: p.ru, what: "phrase" as const };
+      const meaning = phraseMeaningExercise(id(`pm:${i}`), p, others);
+      // Не нашлось неверных вариантов — фраза показывается прямо в задании «собери».
+      if (meaning) push(meaning, intro);
+      else push(phraseTilesExercise(id(`ph:${i}`), p, extra), intro);
+    });
     pt.words.forEach((w, i) => {
       push(typeExercise(id(`write:${w.lexeme_id}`), w));
-      const p = rest[i];
-      if (p) push(phraseTilesExercise(id(`ph:${i + 1}`), p, extra));
+      const p = pt.phrases[i];
+      if (p && shown(i)) push(phraseTilesExercise(id(`ph:${i}`), p, extra));
     });
-    rest.slice(pt.words.length).forEach((p, i) => push(phraseTilesExercise(id(`ph:x${i}`), p, extra)));
+    pt.phrases.forEach((p, i) => { if (i >= pt.words.length && shown(i)) push(phraseTilesExercise(id(`ph:${i}`), p, extra)); });
   } else {
     // Урок из одних фраз (приветствия, счёт): фраза — новой, потом «что это значит», потом плитки.
     pt.phrases.forEach((p, i) => push(phraseMeaningExercise(id(`pm:${i}`), p, allPhrases), { lemma: p.kt, ru: p.ru, what: "phrase" }));
@@ -276,9 +329,10 @@ export function buildPart(lesson: Lesson, part: number, pool: LessonWord[]): Ste
  * «Проверка темы» и «Повторение темы»: до 10 слов темы (половина — выбрать перевод, половина —
  * написать) и до двух фраз. Новых подсказок нет, ошибки не возвращаются.
  */
-export function buildTopicTest(lessons: Lesson[], pool: LessonWord[], seed: string): Step[] {
+export function buildTopicTest(lessons: Lesson[], pool: LessonWord[], seed: string,
+  phrasesOf: (l: Lesson) => Phrase[] = lessonPhrases): Step[] {
   const words = lessons.flatMap(lessonWords);
-  const phrases = lessons.flatMap(lessonPhrases);
+  const phrases = lessons.flatMap(phrasesOf);
   const picked = shuffle(words, seed).slice(0, 10);
   const out: Step[] = [];
   picked.forEach((w, i) => {

@@ -5,7 +5,7 @@ import { ActivityIndicator } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { findLesson, flatten, Lesson, lessonStatuses, Snapshot } from "@/lib/course";
 import { useData } from "@/lib/data";
-import { buildPart, planLesson, snapshotWords } from "@/lib/engine";
+import { buildPart, planLesson, snapshotWords, taughtPhrases } from "@/lib/engine";
 import { Body, Button, Title } from "@/ui/kit";
 import { SessionPlayer, SessionStats } from "@/ui/session";
 import { Summary } from "@/ui/summary";
@@ -34,7 +34,8 @@ export default function LessonScreen() {
     if (!data.snapshot || !data.state) return null;
     return lessonStatuses(flatten(data.snapshot), data.state.progress, data.state.settings.start_level).get(id) ?? null;
   }, [data.snapshot, data.state, id]);
-  const plan = useMemo(() => (lesson ? planLesson(lesson) : []), [lesson]);
+  const phrases = useMemo(() => (lesson && snap ? taughtPhrases(snap, lesson) : []), [lesson, snap]);
+  const plan = useMemo(() => (lesson ? planLesson(lesson, phrases) : []), [lesson, phrases]);
   const total = plan.length;
   // Часть фиксируется при открытии: после её прохождения счётчик меняется, а экран итога должен остаться.
   const fixed = useRef<{ part: number; replay: boolean; wasCompleted: boolean } | null>(null);
@@ -45,7 +46,7 @@ export default function LessonScreen() {
     fixed.current = { part, replay: part < done, wasCompleted: status === "completed" };
   }
   const part = fixed.current?.part ?? 0;
-  const steps = useMemo(() => (lesson && snap ? buildPart(lesson, part, snapshotWords(snap)) : []), [lesson, snap, part]);
+  const steps = useMemo(() => (lesson && snap ? buildPart(lesson, part, snapshotWords(snap), phrases) : []), [lesson, snap, part, phrases]);
 
   useEffect(() => {
     if (!lesson || !snap || started.current || status === "locked" || !status) return;

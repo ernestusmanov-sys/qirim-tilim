@@ -1,7 +1,12 @@
 process.env.NODE_ENV = "test";
 import { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
+import { SEARCH_FORMAT, SearchableWord, searchText } from "@qirim/answer-check";
 import { randomUUID } from "node:crypto";
+import { rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { Client } from "pg";
 import request from "supertest";
 import { migrate } from "../scripts/migrate";
@@ -234,6 +239,31 @@ describe("контент для приложения", () => {
     expect(words[1].articles).toEqual(["агъыз, (диал. авыз)"]);
     expect(words[1].sources).toEqual([]);
     expect(words[1].src!.map((i) => pkg.sources[i]).length).toBe(1);
+  });
+
+  it("словарь готовой базой SQLite — те же слова, поисковая строка как на телефоне, версия та же (0033)", async () => {
+    const pkg = (await http().get("/learn/dictionary").set(bearer(token))).body;
+    const res = await http().get("/learn/dictionary.sqlite").set(bearer(token))
+      .buffer(true).parse((r, cb) => { const b: Buffer[] = []; r.on("data", (c: Buffer) => b.push(c)); r.on("end", () => cb(null, Buffer.concat(b))); });
+    expect(res.status).toBe(200);
+    expect(res.headers["content-encoding"]).toBe("gzip");
+    const file = join(tmpdir(), `dict-${randomUUID()}.db`);
+    writeFileSync(file, res.body as Buffer);
+    const lite = new DatabaseSync(file, { readOnly: true });
+    try {
+      const rows = lite.prepare("SELECT id, lemma, search, data FROM dictionary ORDER BY rowid").all() as Array<{ id: string; lemma: string; search: string; data: string }>;
+      expect(rows.map((r) => JSON.parse(r.data))).toEqual(pkg.words);
+      expect(rows.map((r) => r.search)).toEqual(pkg.words.map((w: SearchableWord) => searchText(w)));
+      const meta = Object.fromEntries((lite.prepare("SELECT key, value FROM meta").all() as Array<{ key: string; value: string }>)
+        .map((m) => [m.key, JSON.parse(m.value)]));
+      expect(meta).toEqual({ version: pkg.version, sources: pkg.sources, search_format: SEARCH_FORMAT });
+    } finally {
+      lite.close();
+      rmSync(file, { force: true });
+    }
+    const again = await http().get("/learn/dictionary.sqlite").set(bearer(token)).set("If-None-Match", `"${pkg.version}"`);
+    expect(again.status).toBe(304);
+    expect((await http().get("/learn/dictionary.sqlite")).status).toBe(401);
   });
 
   it("версия приложения — без входа", async () => {

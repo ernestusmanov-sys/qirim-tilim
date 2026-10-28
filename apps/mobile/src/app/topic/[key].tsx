@@ -2,7 +2,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useData } from "@/lib/data";
-import { buildTopicTest, partCount, passed, snapshotWords } from "@/lib/engine";
+import { buildTopicTest, partCount, passed, snapshotWords, taughtPhrases } from "@/lib/engine";
 import { findTopic } from "@/lib/path";
 import { Body, Button, Title } from "@/ui/kit";
 import { SessionPlayer, SessionStats } from "@/ui/session";
@@ -20,7 +20,7 @@ export default function TopicScreen() {
   const snap = data.snapshot;
   const found = useMemo(() => (snap ? findTopic(snap, key) : null), [snap, key]);
   const [seed] = useState(() => `${key}:${Date.now()}`);
-  const steps = useMemo(() => (found && snap ? buildTopicTest(found.topic.lessons, snapshotWords(snap), seed) : []), [found, snap, seed]);
+  const steps = useMemo(() => (found && snap ? buildTopicTest(found.topic.lessons, snapshotWords(snap), seed, (l) => taughtPhrases(snap, l)) : []), [found, snap, seed]);
   const [result, setResult] = useState<{ stats: SessionStats; ok: boolean } | null>(null);
   const isTest = mode !== "review";
 

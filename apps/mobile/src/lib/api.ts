@@ -1,5 +1,6 @@
 import Constants from "expo-constants";
 import * as Crypto from "expo-crypto";
+import { File } from "expo-file-system";
 import * as SecureStore from "expo-secure-store";
 
 /**
@@ -152,6 +153,29 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   if (res.status === 304) return { data: null, headers: res.headers };
   if (!res.ok) throw new ApiError(res.status, await message(res));
   return { data: res.status === 204 ? null : ((await res.json()) as T), headers: res.headers };
+}
+
+/**
+ * Скачать файл с входом ученика прямо на диск — сетью телефона, без разбора в JS (словарь базой SQLite).
+ * Сжатый ответ (Content-Encoding: gzip) сеть распаковывает сама. Ответ 304 — false (эта версия уже есть).
+ */
+export async function download(path: string, dest: File, headers: Record<string, string> = {}): Promise<boolean> {
+  if (apiUrlProblem(baseUrl)) throw new OfflineError("Адрес сервера не задан");
+  if (!access) await refresh();
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await File.downloadFileAsync(`${baseUrl}${path}`, dest,
+        { headers: { ...headers, ...(access && { Authorization: `Bearer ${access}` }) }, idempotent: true });
+      return true;
+    } catch (e) {
+      // Ошибку HTTP модуль отдаёт текстом: «… response has status: 304».
+      const status = Number(/status:\s*(\d{3})/.exec(String(e))?.[1] ?? 0);
+      if (status === 304) return false;
+      if (status === 401 && attempt === 0 && (await refresh())) continue;
+      if (status) throw new ApiError(status, `Ошибка ${status}`);
+      throw new OfflineError("Нет связи с сервером");
+    }
+  }
 }
 
 /** Вход или регистрация ученика. */

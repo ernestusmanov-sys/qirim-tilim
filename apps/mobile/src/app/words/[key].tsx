@@ -4,7 +4,7 @@ import { ScrollView, View } from "react-native";
 import { Text } from "@/ui/text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useData } from "@/lib/data";
-import { lessonPhrases, lessonWords } from "@/lib/engine";
+import { lessonWords, taughtPhrases } from "@/lib/engine";
 import { findTopic } from "@/lib/path";
 import { Body, Card, column, Title } from "@/ui/kit";
 import { useTheme } from "@/ui/theme";
@@ -17,7 +17,7 @@ export default function TopicWords() {
   const found = useMemo(() => (snap ? findTopic(snap, key) : null), [snap, key]);
   const lessons = found?.topic.lessons ?? [];
   const words = useMemo(() => lessons.flatMap(lessonWords).filter((w, i, a) => a.findIndex((x) => x.lexeme_id === w.lexeme_id) === i), [lessons]);
-  const phrases = useMemo(() => lessons.flatMap(lessonPhrases), [lessons]);
+  const phrases = useMemo(() => (snap ? lessons.flatMap((l) => taughtPhrases(snap, l)) : []), [snap, lessons]);
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }}>

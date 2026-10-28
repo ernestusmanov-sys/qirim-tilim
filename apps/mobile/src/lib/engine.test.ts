@@ -1,6 +1,6 @@
 import { grade, Presented } from "@qirim/answer-check";
-import type { Block, Lesson } from "./course";
-import { buildPart, buildTopicTest, lessonPhrases, lessonWords, passed, phraseTilesExercise, planLesson, Step, wordUnits } from "./engine";
+import type { Block, Lesson, Snapshot } from "./course";
+import { buildPart, buildTopicTest, lessonPhrases, lessonWords, passed, phraseTilesExercise, planLesson, Step, taughtPhrases, wordUnits } from "./engine";
 
 const card = (id: string, lemma: string, ru: string): Block => ({
   type: "word_card", word: { id, lemma, homonym_index: null, senses: [{ id: `s-${id}`, labels: null, translations: [{ text: ru, kind: "primary" }] }] },
@@ -55,19 +55,22 @@ describe("задания части", () => {
   const steps = buildPart(lesson(5, [phrases]), 0, []);
   const exs = exercises(steps);
   it("каждое новое слово — в задании с подсказкой, до всех остальных", () => {
-    const intro = steps.filter((s) => s.kind === "exercise" && s.intro).length;
+    const intro = steps.filter((s) => s.kind === "exercise" && s.intro?.what === "word").length;
     expect(intro).toBe(5);
     expect(exs[0].title).toBe("Как сказать «старший брат»?");
   });
   it("трудность растёт: выбор → пары → собрать → написать", () => {
     const types = exs.map((e) => e.type);
-    expect(types.indexOf("match")).toBeGreaterThan(types.lastIndexOf("choose_translation"));
+    expect(types.indexOf("match")).toBeGreaterThan(exs.map((e) => e.title.startsWith("Как сказать")).lastIndexOf(true));
     expect(types.indexOf("type_answer")).toBeGreaterThan(types.indexOf("match"));
     expect(types.filter((t) => t === "type_answer")).toHaveLength(5);
   });
-  it("12–15 заданий на 5 слов", () => {
-    expect(exs.length).toBeGreaterThanOrEqual(12);
-    expect(exs.length).toBeLessThanOrEqual(15);
+  it("16–20 заданий на 5 слов", () => {
+    expect(exs.length).toBeGreaterThanOrEqual(16);
+    expect(exs.length).toBeLessThanOrEqual(20);
+  });
+  it("«Соберите слово» — на каждое слово (владелец 2026-10-28)", () => {
+    expect(exs.filter((e) => e.title === "Соберите слово")).toHaveLength(5);
   });
   it("номера заданий короче 100 знаков и не повторяются", () => {
     expect(new Set(exs.map((e) => e.id)).size).toBe(exs.length);
@@ -84,6 +87,41 @@ describe("задания части", () => {
     const exs2 = exercises(buildPart(lesson(2), 0, pool));
     expect(exs2[0].type).toBe("choose_translation");
     expect((exs2[0].task.options as string[]).length).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe("фразы учатся в уроке (владелец 2026-10-28)", () => {
+  const snap = (lessons: Lesson[]) => ({ version: 1, levels: [{ code: "A0", sections: [{ title: "", topics: [{ title: "", lessons }] }] }] }) as unknown as Snapshot;
+  const ex = (items: Array<{ kt: string; ru: string }>): Block => ({ type: "example", items });
+  it("фраза с незнакомым словом не берётся; форма знакомого и имя — берутся", () => {
+    const l = lesson(5, [ex([{ kt: "меним агъам Мидат", ru: "мой брат Мидат" }, { kt: "агъам кельди", ru: "брат пришёл" }])]);
+    const l0: Lesson = { id: "L0", title: "", goal: null, blocks: [card("m", "меним", "мой")] };
+    const s = snap([l0, l]);
+    expect(taughtPhrases(s, l).map((p) => p.kt)).toEqual(["меним агъам Мидат"]);
+  });
+  it("слово из следующего урока ещё не знакомо", () => {
+    const l = lesson(5, [ex([{ kt: "меним агъам", ru: "мой брат" }])]);
+    const later: Lesson = { id: "L9", title: "", goal: null, blocks: [card("m", "меним", "мой")] };
+    expect(taughtPhrases(snap([l, later]), l)).toEqual([]);
+  });
+  it("урок из одних фраз учит все свои фразы, и их слова потом знакомы", () => {
+    const greet: Lesson = { id: "G", title: "", goal: null, blocks: [ex([{ kt: "Селям алейкум!", ru: "Здравствуйте!" }, { kt: "Хош кельдинъиз!", ru: "Добро пожаловать!" }])] };
+    const l = lesson(5, [ex([{ kt: "селям, агъа", ru: "привет, брат" }])]);
+    const s = snap([greet, l]);
+    expect(taughtPhrases(s, greet)).toHaveLength(2);
+    expect(taughtPhrases(s, l)).toHaveLength(1);
+  });
+  it("фразу показывают («что это значит?» с подсказкой) раньше, чем просят собрать", () => {
+    const steps = buildPart(lesson(5, [phrases]), 0, []);
+    const i = steps.findIndex((s) => s.kind === "exercise" && s.intro?.what === "phrase");
+    const j = steps.findIndex((s) => s.kind === "exercise" && s.exercise.type === "assemble" && s.exercise.title === "Переведите");
+    expect(i).toBeGreaterThanOrEqual(0);
+    expect(j).toBeGreaterThan(i);
+  });
+  it("фраза — не раньше части, где введено её слово", () => {
+    const l = lesson(11, [ex([{ kt: "сув ичтим", ru: "выпил воды" }])]);
+    const plan = planLesson(l);
+    expect(plan.findIndex((p) => p.phrases.length)).toBe(2);
   });
 });
 

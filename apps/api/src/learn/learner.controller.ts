@@ -88,6 +88,32 @@ export class LearnContentController {
       res.end(await this.packages.json(body));
     }
   }
+
+  /**
+   * Тот же словарь готовой базой SQLite (0033): телефон не разбирает JSON, а переносит строки одним
+   * INSERT … SELECT. Отдаётся только сжатым (Content-Encoding: gzip — сеть телефона распаковывает сама).
+   * 404 — пакет ещё без базы (собран до 0033): приложение берёт JSON.
+   */
+  @Get("dictionary.sqlite")
+  async dictionarySqlite(@Req() req: Request, @Res() res: Response) {
+    const body = await this.packages.sqlite();
+    if (!body) {
+      res.status(404).json({ statusCode: 404, message: "Словарь базой ещё не собран" });
+      return;
+    }
+    const etag = `"${body.version}"`;
+    res.setHeader("ETag", etag);
+    res.setHeader("Cache-Control", "private, no-cache");
+    res.setHeader("Vary", "Accept-Encoding");
+    if (req.headers["if-none-match"] === etag) {
+      res.status(304).end();
+      return;
+    }
+    res.setHeader("Content-Type", "application/vnd.sqlite3");
+    res.setHeader("Content-Encoding", "gzip");
+    res.setHeader("Content-Length", String(body.gzip.length));
+    res.end(body.gzip);
+  }
 }
 
 /** Синхронизация событий ученика (`04-offline-sync.md`). */
