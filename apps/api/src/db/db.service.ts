@@ -13,6 +13,13 @@ export const DEFAULT_API_DATABASE_URL = "postgres://qirim_api:qirim_api_dev_only
 export class DbService implements OnModuleDestroy {
   readonly pool = new Pool({ connectionString: process.env.API_DATABASE_URL ?? DEFAULT_API_DATABASE_URL, max: 10 });
 
+  constructor() {
+    // База оборвала простаивающее соединение (перезапуск, нехватка памяти у Postgres) — без обработчика это
+    // «Unhandled 'error' event» и падение всего API (стенд 2026-10-28 перезапускался так каждые 4 минуты).
+    // Пул сам выбросит такое соединение и откроет новое.
+    this.pool.on("error", (e) => console.error("База: соединение оборвано:", e.message));
+  }
+
   async query<T extends QueryResultRow = QueryResultRow>(sql: string, params: unknown[] = []): Promise<T[]> {
     return (await this.pool.query<T>(sql, params)).rows;
   }
@@ -31,16 +38,21 @@ export class DbService implements OnModuleDestroy {
   /** Транзакция без автора — для данных ученика (learn.*), куда барьер для AI не смотрит. */
   async transaction<T>(fn: (c: PoolClient) => Promise<T>): Promise<T> {
     const client = await this.pool.connect();
+    // Обрыв посреди транзакции приходит событием на соединении — оно не должно ронять процесс; запрос и так упадёт.
+    const onError = (e: Error) => console.error("База: соединение оборвано в транзакции:", e.message);
+    client.on("error", onError);
+    let broken: Error | undefined;
     try {
       await client.query("BEGIN");
       const result = await fn(client);
       await client.query("COMMIT");
       return result;
     } catch (e) {
-      await client.query("ROLLBACK");
+      await client.query("ROLLBACK").catch((r: Error) => { broken = r; });
       throw e;
     } finally {
-      client.release();
+      client.off("error", onError);
+      client.release(broken);            // мёртвое соединение — не возвращать в пул
     }
   }
 
