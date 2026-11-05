@@ -8,6 +8,8 @@ import { STAFF_ROLES, StaffRole } from "./roles";
 export interface Actor {
   id: string;
   role: StaffRole;
+  /** Вход (семья refresh-токенов), которым выдан access-токен: смена пароля закрывает остальные. */
+  sid?: string;
 }
 
 export const ROLES_KEY = "roles";
@@ -60,7 +62,7 @@ export class AuthGuard implements CanActivate {
     }
     const allowed = this.reflector.getAllAndOverride<StaffRole[] | undefined>(ROLES_KEY, [ctx.getHandler(), ctx.getClass()]);
     if (allowed && !allowed.includes(state.role)) throw new ForbiddenException("Недостаточно прав для этого действия");
-    req.actor = { id: payload.sub, role: state.role };
+    req.actor = { id: payload.sub, role: state.role, sid: payload.sid };
     return true;
   }
 }

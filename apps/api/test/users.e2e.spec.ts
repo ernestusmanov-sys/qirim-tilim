@@ -224,6 +224,18 @@ describe("действия над учеником", () => {
     expect(JSON.stringify(card.body.actions)).not.toContain(res.body.password);
   });
 
+  it("смена пароля закрывает прочие входы, текущий остаётся (0035)", async () => {
+    const a = await http().post("/auth/register").send({ email: "aliye@qirim.test", password: "пароль Алие 1", device_id: "phone-1" });
+    const b = await learnerLogin("aliye@qirim.test", "пароль Алие 1", "phone-2");
+    expect((await http().post("/me/password").set(bearer(a.body.access_token))
+      .send({ current_password: "пароль Алие 1", new_password: "новый пароль Алие" })).status).toBe(204);
+    expect((await http().get("/me").set(bearer(a.body.access_token))).status).toBe(200);
+    expect((await http().get("/me").set(bearer(b.body.access_token))).status).toBe(401);
+    expect((await http().post("/auth/refresh").send({ refresh_token: b.body.refresh_token })).status).toBe(401);
+    expect((await one("SELECT revoked_reason FROM learn.refresh_tokens WHERE user_id = $1 AND device_id = 'phone-2'",
+      [a.body.user.id])).revoked_reason).toBe("password_changed");
+  });
+
   it("удаление: только владелец, с вводом почты; данные ученика уходят каскадом", async () => {
     expect((await http().delete(`/admin/users/learners/${ids.emine}`).set(bearer(tok.support))
       .send({ confirm_email: "emine@qirim.test" })).status).toBe(403);

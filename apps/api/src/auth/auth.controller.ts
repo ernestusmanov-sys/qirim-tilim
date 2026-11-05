@@ -59,18 +59,23 @@ function readCookie(req: Request, name: string): string | undefined {
 }
 
 /**
- * Сменить пароль: проверка текущего, новый не равен текущему, временный пароль снимается. Общая для
+ * Сменить пароль: проверка текущего, новый не равен текущему, временный пароль снимается, прочие входы закрываются. Общая для
  * сотрудника (auth/staff/password) и ученика (me/password).
  */
-export async function changePassword(db: DbService, userId: string, current: string, next: string) {
+export async function changePassword(db: DbService, userId: string, current: string, next: string, keepSid: string | undefined) {
   const [u] = await db.query<{ password_hash: string | null }>("SELECT password_hash FROM learn.users WHERE id = $1", [userId]);
   if (!u?.password_hash || !(await verify(u.password_hash, current).catch(() => false))) {
     throw new UnauthorizedException("Неверный текущий пароль");
   }
   if (current === next) throw new BadRequestException("Новый пароль должен отличаться от текущего");
   const hashed = await hash(next, ARGON2_OPTIONS);
-  await db.tx(userId, (c) => c.query(
-    "UPDATE learn.users SET password_hash = $2, must_change_password = false WHERE id = $1", [userId, hashed]));
+  await db.tx(userId, async (c) => {
+    await c.query("UPDATE learn.users SET password_hash = $2, must_change_password = false WHERE id = $1", [userId, hashed]);
+    // Пароль меняют и потому, что его узнал кто-то ещё: все прочие входы закрываются, остаётся этот (0035).
+    await c.query(
+      `UPDATE learn.refresh_tokens SET revoked_at = now(), revoked_reason = 'password_changed'
+       WHERE user_id = $1 AND revoked_at IS NULL AND family_id IS DISTINCT FROM $2::uuid`, [userId, keepSid ?? null]);
+  });
 }
 
 let dummy: Promise<string> | null = null;
@@ -172,7 +177,7 @@ export class AuthController {
   async staffPassword(@Body() body: unknown, @Req() req: Request & { actor: Actor }) {
     rateLimit(req, "change-password", undefined, req.actor.id);
     const { current_password, new_password } = parse(StaffPasswordChange, body);
-    await changePassword(this.db, req.actor.id, current_password, new_password);
+    await changePassword(this.db, req.actor.id, current_password, new_password, req.actor.sid);
   }
 
   /**

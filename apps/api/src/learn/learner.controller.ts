@@ -37,7 +37,7 @@ export class MeController {
   async password(@Body() body: unknown, @Req() req: LearnerRequest) {
     rateLimit(req, "change-password", undefined, req.learner.id);
     const { current_password, new_password } = parse(PasswordChange, body);
-    await changePassword(this.db, req.learner.id, current_password, new_password);
+    await changePassword(this.db, req.learner.id, current_password, new_password, req.learner.sid);
   }
 
   @Patch()

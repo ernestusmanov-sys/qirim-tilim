@@ -10,6 +10,8 @@ export interface Learner {
   id: string;
   /** Устройство, с которого выдан вход (refresh_tokens.device_id). */
   device_id: string;
+  /** Вход (семья refresh-токенов) — смена пароля закрывает остальные входы. */
+  sid: string;
 }
 export type LearnerRequest = Request & { learner: Learner };
 
@@ -47,7 +49,7 @@ export class LearnerGuard implements CanActivate {
         && !this.reflector.getAllAndOverride<boolean>(PENDING_PASSWORD_KEY, [ctx.getHandler(), ctx.getClass()])) {
       throw passwordChangeRequired();
     }
-    req.learner = { id: payload.sub, device_id: state.device_id };
+    req.learner = { id: payload.sub, device_id: state.device_id, sid: payload.sid! };
     return true;
   }
 }
