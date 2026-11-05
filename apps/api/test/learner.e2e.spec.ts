@@ -303,6 +303,16 @@ describe("синхронизация", () => {
     expect((await one("SELECT count(*)::int AS n FROM learn.review_events WHERE user_id = $1", [phone.user.id])).n).toBe(1);
   });
 
+  it("ответ на задание, собранное телефоном (мини-урок, 0.3.x): номер задания — не uuid, ответ принят", async () => {
+    // Регрессия 2026-11-05: learn.review_events.exercise_id был uuid, задания мини-урока — «урок:p0:new:слово»;
+    // сервер отклонял каждый ответ, телефон удалял отклонённое — ответы и XP пропадали.
+    const id = `${ids.lesson}:p0:new:${ids.bala}`;
+    const res = await push(phone.access_token, [answer(minutesAgo(46), "primary", { exercise_id: id, exercise_type: "choose_word", sense_id: null })]);
+    expect(res.body.statuses[0].status).toBe("accepted");
+    expect((await one("SELECT exercise_id FROM learn.review_events WHERE user_id = $1 AND exercise_id = $2", [phone.user.id, id]))
+      .exercise_id).toBe(id);
+  });
+
   it("SRS — из всего лога; оценка — с сервера (опечатка → «трудно»); слово в изучении", async () => {
     await push(tablet, [answer(minutesAgo(45), "typo_tolerant")]);
     const item = await one("SELECT srs_state, studying FROM learn.user_items WHERE user_id = $1 AND sense_id = $2", [phone.user.id, ids.balaSense]);
