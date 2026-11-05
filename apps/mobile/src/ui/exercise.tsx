@@ -7,6 +7,9 @@ import type { SnapshotExercise } from "@/lib/course";
 import { Body, Button } from "./kit";
 import { useTheme } from "./theme";
 
+/** Задания с вариантами ответа: проверяются по нажатию на вариант. */
+const INSTANT = new Set(["choose_translation", "choose_word", "choose_form", "reading_question"]);
+
 /**
  * Упражнение из снимка релиза: задание, ответ ученика, проверка на телефоне без сети тем же кодом,
  * что в предпросмотре автора (`packages/answer-check`). Результат — не «да/нет», а что именно
@@ -14,7 +17,8 @@ import { useTheme } from "./theme";
  */
 export function ExerciseView({ exercise, onGraded, hideResult, above, promptNode }: {
   exercise: SnapshotExercise;
-  onGraded(result: Grade, response: Response, responseMs: number, answerText: string | null): void;
+  /** instant — задание с вариантами: проверено сразу по нажатию, без кнопки «Проверить» (владелец 2026-11-05). */
+  onGraded(result: Grade, response: Response, responseMs: number, answerText: string | null, instant: boolean): void;
   /** Результат показывает сам экран урока — плашкой снизу, кнопка «Проверить» — внизу экрана (`ui/session.tsx`). */
   hideResult?: boolean;
   /** Над заголовком задания — плашка «Новое слово». */
@@ -29,27 +33,29 @@ export function ExerciseView({ exercise, onGraded, hideResult, above, promptNode
   const presented = useMemo<Presented>(() => ({ ...exercise, type: exercise.type as Presented["type"], problems: [], trains: exercise.trains ?? [] }), [exercise]);
   const task = exercise.task as Record<string, unknown>;
   const locked = !!result;
+  const instant = INSTANT.has(exercise.type);
 
-  function check() {
-    const g = grade(presented, response);
+  function check(r: Response = response) {
+    const g = grade(presented, r);
     if (g.outcome === "empty") { setResult(null); return; }
     setResult(g);
-    const text = response.answer ?? response.choice ?? (response.answers ? response.answers.join(" | ") : null);
-    onGraded(g, response, Date.now() - started.current, text);
+    const text = r.answer ?? r.choice ?? (r.answers ? r.answers.join(" | ") : null);
+    onGraded(g, r, Date.now() - started.current, text, instant);
   }
 
+  // Вариант ответа — проверка сразу по нажатию: зелёный — верно, красный — нет (и верный — зелёным).
   const options = (items: string[]) => (
     <View style={{ gap: 8 }}>
       {items.map((o) => (
         <Choice key={o} label={o} selected={response.choice === o} disabled={locked}
           state={!result ? undefined : o === result.expected ? "right" : o === response.choice ? "wrong" : undefined}
-          onPress={() => setResponse({ choice: o })} />
+          onPress={() => { const r = { choice: o }; setResponse(r); check(r); }} />
       ))}
     </View>
   );
   const input = (placeholder: string) => (
     <TextInput value={response.answer ?? ""} editable={!locked} onChangeText={(answer) => setResponse({ ...response, answer })}
-      placeholder={placeholder} placeholderTextColor={t.muted} autoCapitalize="none" autoCorrect={false} onSubmitEditing={check}
+      placeholder={placeholder} placeholderTextColor={t.muted} autoCapitalize="none" autoCorrect={false} onSubmitEditing={() => check()}
       style={[s.input, { color: t.text, borderColor: t.primary, backgroundColor: t.card }]} />
   );
   const prompt = (p: unknown) => {
@@ -127,7 +133,8 @@ export function ExerciseView({ exercise, onGraded, hideResult, above, promptNode
       <Text style={[s.heading, { color: t.text }]}>{exercise.title || hint}</Text>
       {body}
       {hideResult && <View style={{ flex: 1, minHeight: 12 }} />}
-      {result ? (!hideResult && <ResultBanner result={result} />) : <Button title={hideResult ? "ПРОВЕРИТЬ" : "Проверить"} onPress={check} />}
+      {result ? (!hideResult && <ResultBanner result={result} />)
+        : !instant && <Button title={hideResult ? "ПРОВЕРИТЬ" : "Проверить"} onPress={() => check()} />}
     </View>
   );
 }

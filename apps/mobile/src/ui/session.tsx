@@ -12,6 +12,9 @@ import { ExerciseView } from "./exercise";
 import { Button, column } from "./kit";
 import { useTheme } from "./theme";
 
+const AUTO_NEXT_RIGHT_MS = 600;
+const AUTO_NEXT_WRONG_MS = 1500;
+
 export interface SessionStats { right: number; total: number; xp: number; ms: number }
 
 /**
@@ -37,6 +40,11 @@ export function SessionPlayer({ steps, requeue, source, lessonId, releaseVersion
   const reduceMotion = useRef(false);
   useEffect(() => { void AccessibilityInfo.isReduceMotionEnabled().then((v) => { reduceMotion.current = v; }); }, []);
 
+  /** Задание с вариантами проверено по нажатию: плашки и «Дальше» нет, переход сам (владелец 2026-11-05). */
+  const [auto, setAuto] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+
   const step = queue[i];
   const exercises = queue.filter((s) => s.kind === "exercise").length;
   const doneExercises = queue.slice(0, i).filter((s) => s.kind === "exercise").length + (result ? 1 : 0);
@@ -49,9 +57,13 @@ export function SessionPlayer({ steps, requeue, source, lessonId, releaseVersion
 
   if (!step) return <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }} />;
 
-  async function onGraded(g: Grade, ms: number, text: string | null) {
+  async function onGraded(g: Grade, ms: number, text: string | null, instant: boolean) {
     if (step.kind !== "exercise") return;
     setResult(g);
+    setAuto(instant);
+    // Верно — дальше почти сразу; неверно — подольше, чтобы успеть увидеть верный вариант (он зелёный).
+    if (instant) timer.current = setTimeout(() => { timer.current = null; setResult(null); setAuto(false); setI((x) => x + 1); },
+      g.correct ? AUTO_NEXT_RIGHT_MS : AUTO_NEXT_WRONG_MS);
     slide.setValue(reduceMotion.current ? 1 : 0);
     if (!reduceMotion.current) Animated.spring(slide, { toValue: 1, useNativeDriver: true, friction: 7 }).start();
     const ex = step.exercise;
@@ -103,11 +115,11 @@ export function SessionPlayer({ steps, requeue, source, lessonId, releaseVersion
                   <Text style={{ fontSize: 15, color: t.muted }}>{step.intro.ru}</Text>
                 </View>
               ) : undefined}
-              onGraded={(g, _r, ms, text) => void onGraded(g, ms, text)} />
+              onGraded={(g, _r, ms, text, instant) => void onGraded(g, ms, text, instant)} />
           </>
         )}
       </ScrollView>
-      {result && (
+      {result && !auto && (
         <Animated.View style={{ backgroundColor: soft, transform: [{ translateY: slide.interpolate({ inputRange: [0, 1], outputRange: [80, 0] }) }] }}>
           <View style={[{ padding: 20, gap: 8 }, column]}>
             <Text style={{ fontSize: 19, fontWeight: "800", color: tone }}>{title(result)}</Text>
