@@ -16,5 +16,12 @@ export const DICT_EDIT: StaffRole[] = ["owner", "editor"];
 /** Этап 4: курс и уроки — пишут автор (черновики), редактор, владелец (решение владельца 3). */
 export const CONTENT_WRITE: StaffRole[] = ["owner", "editor", "author"];
 
+/** Этап 7 «Пользователи» (решения владельца 2026-11-05): видеть учеников; аналитик — без почты. */
+export const USERS_READ: StaffRole[] = ["owner", "editor", "analyst", "support"];
+/** Блокировать ученика, выдать временный пароль, выйти на всех устройствах. */
+export const USERS_MANAGE_LEARNERS: StaffRole[] = ["owner", "support"];
+/** Сотрудники (список, роль, блокировка, приглашение) и удаление ученика — только владелец. */
+export const USERS_OWNER: StaffRole[] = ["owner"];
+
 /** Argon2id, параметры OWASP 2023 (19 MiB, t=2, p=1). algorithm 2 = Argon2id. */
 export const ARGON2_OPTIONS = { algorithm: 2, memoryCost: 19456, timeCost: 2, parallelism: 1 } as const;

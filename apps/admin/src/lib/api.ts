@@ -4,7 +4,7 @@ import { clearSession, currentSession, saveSession } from "./session";
 import type {
   BatchResult, BlockType, ExerciseGrade, ExerciseResponse, ExerciseType, MediaItem, MediaMeta, ReleaseItem, ReleasePreview, InsertAs, LibraryDetail, LibraryListItem, LibrarySummary, ConflictDetail, CourseTree, GrammarTopic, LessonDetail, ConflictPage, ConflictSummary, DecisionInput, DecisionResult, DictLexeme, DictPage, DictSummary,
   EditInput, GroupCard, JournalPage, ResolveInput, SourceEntryView, SourceItem, SourceLegalInput, LexemeHit, LoginResponse,
-  QueuePage, ReviewInput, SummaryRow,
+  QueuePage, ReviewInput, SummaryRow, LearnerDetail, LearnerFilter, LearnerPage, StaffRole, StaffRow,
 } from "./types";
 
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3000").replace(/\/$/, "");
@@ -237,6 +237,24 @@ export const api = {
   lessonCopy: (id: string) => request<{ id: string; blocks: number }>(`/admin/course/lessons/${encodeURIComponent(id)}/copy`, { method: "POST" }),
   journal: (f: { actor?: string; action?: string; lexeme?: string; period?: string; limit?: number; offset?: number }) =>
     request<JournalPage>(`/admin/journal${qs({ ...f })}`),
+  learners: (f: { q?: string; filter?: LearnerFilter; offset?: number; limit?: number }) =>
+    request<LearnerPage>(`/admin/users/learners${qs({ ...f })}`),
+  learner: (id: string) => request<LearnerDetail>(`/admin/users/learners/${encodeURIComponent(id)}`),
+  deleteLearner: (id: string, confirm_email: string) =>
+    request<void>(`/admin/users/learners/${encodeURIComponent(id)}`, { method: "DELETE", body: JSON.stringify({ confirm_email }) }),
+  staff: () => request<{ items: StaffRow[] }>("/admin/users/staff"),
+  inviteStaff: (body: { email: string; display_name: string; role: StaffRole }) =>
+    request<{ id: string; password: string }>("/admin/users/staff", { method: "POST", body: JSON.stringify(body) }),
+  setStaffRole: (id: string, role: StaffRole) =>
+    request<void>(`/admin/users/staff/${encodeURIComponent(id)}/role`, { method: "PATCH", body: JSON.stringify({ role }) }),
+  blockUser: (id: string, reason?: string) =>
+    request<void>(`/admin/users/${encodeURIComponent(id)}/block`, { method: "POST", body: JSON.stringify({ reason: reason || undefined }) }),
+  unblockUser: (id: string) => request<void>(`/admin/users/${encodeURIComponent(id)}/unblock`, { method: "POST" }),
+  signOutUser: (id: string) => request<void>(`/admin/users/${encodeURIComponent(id)}/sign-out`, { method: "POST" }),
+  temporaryPassword: (id: string) =>
+    request<{ password: string }>(`/admin/users/${encodeURIComponent(id)}/temporary-password`, { method: "POST" }),
+  changeOwnPassword: (current_password: string, new_password: string) =>
+    request<void>("/auth/staff/password", { method: "POST", body: JSON.stringify({ current_password, new_password }) }),
   journalActors: () => request<Array<{ id: string; name: string; role: string }>>("/admin/journal/actors"),
   sources: () => request<{ items: SourceItem[] }>("/admin/sources"),
   sourceLegal: (id: string, body: SourceLegalInput) =>

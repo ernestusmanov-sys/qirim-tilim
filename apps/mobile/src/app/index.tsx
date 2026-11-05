@@ -17,8 +17,9 @@ function SignedIn() {
 
 /** Нет входа — экран входа; первый запуск не пройден — знакомство; иначе — курс. */
 export default function Index() {
-  const { status } = useSession();
+  const { status, user } = useSession();
   if (status === "loading") return <Spinner />;
   if (status === "signedOut") return <Redirect href="/login" />;
+  if (user?.mustChangePassword) return <Redirect href="/password" />;
   return <SignedIn />;
 }

@@ -80,3 +80,30 @@
     padding: 12px 16px;
   }
 }
+
+/* Смена временного пароля (этап 7, шаг 1) */
+.pwMain {
+  display: flex;
+  justify-content: center;
+  padding: 48px 16px;
+}
+
+.pwCard {
+  width: min(440px, 100%);
+  padding: 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pwTitle {
+  font-size: 20px;
+  margin: 0;
+}
+
+.pwLabel {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+}

@@ -1,10 +1,11 @@
-import { Body, ConflictException, Controller, ForbiddenException, HttpCode, Inject, Post, Req, Res, UnauthorizedException } from "@nestjs/common";
+import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, HttpCode, Inject, Post, Req, Res, UnauthorizedException, UseGuards } from "@nestjs/common";
 import { hash, verify } from "@node-rs/argon2";
 import type { CookieOptions, Request, Response } from "express";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { DbService } from "../db/db.service";
 import { parse } from "../validation";
+import { Actor, AllowPendingPassword, AuthGuard } from "./auth.guard";
 import { ARGON2_OPTIONS, LEARNER_ROLE, STAFF_ROLES } from "./roles";
 import { rateLimit } from "./rate-limit";
 import { IssuedTokens, TokensService } from "./tokens.service";
@@ -16,6 +17,12 @@ const Register = LearnerLogin.extend({
   password: z.string().min(8, "Пароль — не короче 8 знаков").max(200),
   display_name: z.string().trim().max(100).optional(),
 });
+const PasswordChange = z.object({
+  current_password: z.string().min(1).max(200),
+  new_password: z.string().min(8, "Пароль — не короче 8 знаков").max(200),
+});
+const StaffPasswordChange = PasswordChange.extend({ new_password: z.string().min(12, "Пароль — не короче 12 знаков").max(200) });
+export { PasswordChange };
 const TokenBody = z.object({ refresh_token: z.string().min(1).max(200).optional() }).default({});
 
 /**
@@ -51,11 +58,30 @@ function readCookie(req: Request, name: string): string | undefined {
   return undefined;
 }
 
+/**
+ * Сменить пароль: проверка текущего, новый не равен текущему, временный пароль снимается. Общая для
+ * сотрудника (auth/staff/password) и ученика (me/password).
+ */
+export async function changePassword(db: DbService, userId: string, current: string, next: string) {
+  const [u] = await db.query<{ password_hash: string | null }>("SELECT password_hash FROM learn.users WHERE id = $1", [userId]);
+  if (!u?.password_hash || !(await verify(u.password_hash, current).catch(() => false))) {
+    throw new UnauthorizedException("Неверный текущий пароль");
+  }
+  if (current === next) throw new BadRequestException("Новый пароль должен отличаться от текущего");
+  const hashed = await hash(next, ARGON2_OPTIONS);
+  await db.tx(userId, (c) => c.query(
+    "UPDATE learn.users SET password_hash = $2, must_change_password = false WHERE id = $1", [userId, hashed]));
+}
+
 let dummy: Promise<string> | null = null;
 function dummyHash(): Promise<string> {
   dummy ??= hash(randomBytes(32).toString("hex"), ARGON2_OPTIONS);
   return dummy;
 }
+
+type LoginRow = {
+  id: string; password_hash: string | null; role: string; display_name: string; disabled_at: Date | null; must_change_password: boolean;
+};
 
 @Controller("auth")
 export class AuthController {
@@ -70,8 +96,8 @@ export class AuthController {
     if (req.headers[CSRF_HEADER] !== "1") throw new ForbiddenException("Нет заголовка защиты от подделки запроса");
     rateLimit(req, "staff-login");
     const { email, password, device_id } = parse(Login, body);
-    const [user] = await this.db.query<{ id: string; password_hash: string | null; role: string; display_name: string }>(
-      "SELECT id, password_hash, role, display_name FROM learn.users WHERE email = $1",
+    const [user] = await this.db.query<LoginRow>(
+      "SELECT id, password_hash, role, display_name, disabled_at, must_change_password FROM learn.users WHERE email = $1",
       [email.toLowerCase()],
     );
     // Одинаковый ответ и одинаковое время для «нет такого» и «не тот пароль» — не подсказываем,
@@ -80,6 +106,8 @@ export class AuthController {
     const valid = await verify(stored, password).catch(() => false);
     const ok = valid && !!user?.password_hash && (STAFF_ROLES as readonly string[]).includes(user.role);
     if (!ok) throw new UnauthorizedException("Неверный адрес или пароль");
+    // Заблокирован — говорим только тому, кто знает пароль (0034).
+    if (user.disabled_at) throw new UnauthorizedException("Аккаунт заблокирован — обратитесь к владельцу");
     const issued = await this.tokens.issueForLogin(user, device_id ?? "web-admin", "staff");
     return this.respond(issued, res, true);
   }
@@ -116,11 +144,13 @@ export class AuthController {
   async learnerLogin(@Body() body: unknown, @Req() req: Request) {
     rateLimit(req, "login");
     const { email, password, device_id } = parse(LearnerLogin, body);
-    const [user] = await this.db.query<{ id: string; password_hash: string | null; role: string; display_name: string }>(
-      "SELECT id, password_hash, role, display_name FROM learn.users WHERE email = $1", [email.toLowerCase()]);
+    const [user] = await this.db.query<LoginRow>(
+      "SELECT id, password_hash, role, display_name, disabled_at, must_change_password FROM learn.users WHERE email = $1",
+      [email.toLowerCase()]);
     const stored = user?.password_hash ?? (await dummyHash());
     const valid = await verify(stored, password).catch(() => false);
     if (!(valid && !!user?.password_hash && user.role === LEARNER_ROLE)) throw new UnauthorizedException("Неверный адрес или пароль");
+    if (user.disabled_at) throw new UnauthorizedException("Аккаунт заблокирован — обратитесь в поддержку");
     await this.registerDevice(user.id, device_id);
     return this.tokens.issueForLogin(user, device_id, "learner");
   }
@@ -129,6 +159,20 @@ export class AuthController {
   private async registerDevice(userId: string, deviceId: string) {
     await this.db.query(
       "INSERT INTO learn.devices(user_id, device_id) VALUES ($1, $2) ON CONFLICT (user_id, device_id) DO NOTHING", [userId, deviceId]);
+  }
+
+  /**
+   * Смена пароля сотрудником — в том числе временного из админки (0034). Действие от своего имени
+   * (app.actor_id = сам): триггер разрешает сотруднику без владельца менять только себе пароль.
+   */
+  @Post("staff/password")
+  @HttpCode(204)
+  @UseGuards(AuthGuard)
+  @AllowPendingPassword()
+  async staffPassword(@Body() body: unknown, @Req() req: Request & { actor: Actor }) {
+    rateLimit(req, "change-password", undefined, req.actor.id);
+    const { current_password, new_password } = parse(StaffPasswordChange, body);
+    await changePassword(this.db, req.actor.id, current_password, new_password);
   }
 
   /**

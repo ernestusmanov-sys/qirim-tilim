@@ -10,7 +10,8 @@ import { useTheme } from "@/ui/theme";
 /** Данные ученика — только при входе; другой ученик — новый провайдер (key), без чужого состояния. */
 function LearnerData({ children }: { children: ReactNode }) {
   const { status, user } = useSession();
-  if (status !== "signedIn" || !user) return <>{children}</>;
+  // С временным паролем сервер не пускает к данным — синхронизацию не начинаем до смены пароля.
+  if (status !== "signedIn" || !user || user.mustChangePassword) return <>{children}</>;
   return <DataProvider key={user.id}>{children}</DataProvider>;
 }
 

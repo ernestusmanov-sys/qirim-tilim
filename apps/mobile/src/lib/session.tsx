@@ -6,7 +6,8 @@ import { pushOutbox } from "./sync";
 import { APP_VERSION } from "./version";
 
 type Status = "loading" | "signedOut" | "signedIn";
-interface User { id: string; name: string }
+/** mustChangePassword — вошёл по временному паролю из админки: до смены сервер пускает только к смене пароля. */
+interface User { id: string; name: string; mustChangePassword?: boolean }
 interface Session {
   status: Status;
   user: User | null;
@@ -14,6 +15,8 @@ interface Session {
   setApiUrl(url: string): Promise<void>;
   signIn(mode: "login" | "register", form: { email: string; password: string; display_name?: string }): Promise<void>;
   signOut(opts?: { push?: boolean }): Promise<void>;
+  /** Временный пароль сменён — дальше обычная работа. */
+  passwordChanged(): Promise<void>;
 }
 
 const Ctx = createContext<Session | null>(null);
@@ -68,7 +71,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       await kvSet(db, "api_url", clean);
     },
     async signIn(mode, form) {
-      const u = await signIn(mode, form);
+      const t = await signIn(mode, form);
+      const u: User = { id: t.id, name: t.name, ...(t.must_change_password && { mustChangePassword: true }) };
       // Другой ученик на этом устройстве — очередь и состояние прежнего ему не принадлежат.
       const before = await kvGet<string>(db, "last_user_id");
       if (before && before !== u.id) await clearLearnerData(db);
@@ -78,6 +82,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setStatus("signedIn");
     },
     signOut: out,
+    async passwordChanged() {
+      if (!user) return;
+      const u = { id: user.id, name: user.name };
+      await kvSet(db, "user", u);
+      setUser(u);
+    },
   }), [status, user, apiUrl, db, out]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

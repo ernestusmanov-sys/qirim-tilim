@@ -2,6 +2,8 @@ import { Body, Controller, Delete, Get, HttpCode, Inject, Param, ParseIntPipe, P
 import { verify } from "@node-rs/argon2";
 import type { Request, Response } from "express";
 import { z } from "zod";
+import { changePassword, PasswordChange } from "../auth/auth.controller";
+import { AllowPendingPassword } from "../auth/auth.guard";
 import { LearnerGuard, LearnerRequest } from "../auth/learner.guard";
 import { rateLimit } from "../auth/rate-limit";
 import { DbService } from "../db/db.service";
@@ -21,9 +23,21 @@ export class MeController {
   constructor(@Inject(DbService) private readonly db: DbService) {}
 
   @Get()
+  @AllowPendingPassword()
   async get(@Req() req: LearnerRequest) {
-    const [u] = await this.db.query("SELECT id, email, display_name, created_at FROM learn.users WHERE id = $1", [req.learner.id]);
+    const [u] = await this.db.query(
+      "SELECT id, email, display_name, created_at, must_change_password FROM learn.users WHERE id = $1", [req.learner.id]);
     return u;
+  }
+
+  /** Смена пароля — и временного, выданного в админке (0034): до неё приложение пускает только сюда. */
+  @Post("password")
+  @HttpCode(204)
+  @AllowPendingPassword()
+  async password(@Body() body: unknown, @Req() req: LearnerRequest) {
+    rateLimit(req, "change-password", undefined, req.learner.id);
+    const { current_password, new_password } = parse(PasswordChange, body);
+    await changePassword(this.db, req.learner.id, current_password, new_password);
   }
 
   @Patch()

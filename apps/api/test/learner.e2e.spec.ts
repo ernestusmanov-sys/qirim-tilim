@@ -165,8 +165,8 @@ describe("барьер базы: API создаёт и удаляет тольк
     await expect(api.query("INSERT INTO learn.users(email, role) VALUES ('x@qirim.test', 'owner')")).rejects.toMatchObject({ code: "42501" });   // нет права на колонку role
   });
   it("сотрудника API не удаляет и не переименовывает", async () => {
-    await expect(api.query("DELETE FROM learn.users WHERE id = $1", [fx.users.editor.id])).rejects.toMatchObject({ code: "42501", message: expect.stringMatching(/только учеников/) });
-    await expect(api.query("UPDATE learn.users SET display_name = 'x' WHERE id = $1", [fx.users.editor.id])).rejects.toMatchObject({ code: "42501", message: expect.stringMatching(/только учеников/) });
+    await expect(api.query("DELETE FROM learn.users WHERE id = $1", [fx.users.editor.id])).rejects.toMatchObject({ code: "42501", message: expect.stringMatching(/не удаляют — его блокируют/) });
+    await expect(api.query("UPDATE learn.users SET display_name = 'x' WHERE id = $1", [fx.users.editor.id])).rejects.toMatchObject({ code: "42501", message: expect.stringMatching(/меняет только владелец/) });
   });
 });
 

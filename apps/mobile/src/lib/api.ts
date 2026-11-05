@@ -85,7 +85,8 @@ export async function hasSession() {
   return !!(await SecureStore.getItemAsync(REFRESH_KEY));
 }
 
-interface Tokens { access_token: string; refresh_token: string; user: { id: string; name: string } }
+/** must_change_password — вход по временному паролю из админки: сначала задать свой (API 0034). */
+interface Tokens { access_token: string; refresh_token: string; user: { id: string; name: string; must_change_password?: boolean } }
 
 async function store(t: Tokens) {
   access = t.access_token;

@@ -21,8 +21,11 @@ export interface IssuedTokens {
   expires_in: number;
   refresh_token: string;
   refresh_expires_at: Date;
-  user: { id: string; name: string; role: string };
+  /** must_change_password — вход по временному паролю из админки (0034): сначала сменить пароль. */
+  user: { id: string; name: string; role: string; must_change_password: boolean };
 }
+
+type TokenUser = { id: string; role: string; display_name: string; must_change_password?: boolean };
 
 /** Каким входом выдан токен: обновление повторяет проверки именно этого входа (миграция 0007). */
 export type Audience = "staff" | "learner";
@@ -42,7 +45,7 @@ export class TokensService {
 
   /** Новый вход: прежний токен этого устройства отзывается, начинается новая семья. */
   async issueForLogin(
-    user: { id: string; role: string; display_name: string }, deviceId: string, audience: Audience = "staff",
+    user: TokenUser, deviceId: string, audience: Audience = "staff",
   ): Promise<IssuedTokens> {
     const client = await this.db.pool.connect();
     try {
@@ -75,11 +78,12 @@ export class TokensService {
       const { rows } = await client.query<{
         id: string; user_id: string; device_id: string; family_id: string; audience: Audience; expired: boolean;
         revoked_at: Date | null; revoked_reason: string | null; recent: boolean; role: string; display_name: string;
-        active: boolean;
+        active: boolean; must_change_password: boolean;
       }>(
         `SELECT t.id, t.user_id, t.device_id, t.family_id, t.audience, t.expires_at <= now() AS expired, t.revoked_at,
                 t.revoked_reason, t.revoked_at > now() - make_interval(secs => ${REUSE_GRACE_SEC}) AS recent,
-                u.role, u.display_name, u.password_hash IS NOT NULL AS active
+                u.role, u.display_name, u.must_change_password,
+                u.password_hash IS NOT NULL AND u.disabled_at IS NULL AS active
          FROM learn.refresh_tokens t JOIN learn.users u ON u.id = t.user_id
          WHERE t.token_hash = $1 FOR UPDATE OF t`, [hashToken(token)]);
       const t = rows[0];
@@ -111,7 +115,7 @@ export class TokensService {
       await client.query(
         "UPDATE learn.refresh_tokens SET revoked_at = now(), revoked_reason = 'rotated' WHERE id = $1", [t.id]);
       const { id: newId, issued } = await this.insert(
-        client, { id: t.user_id, role: t.role, display_name: t.display_name }, t.device_id, t.family_id, t.audience);
+        client, { id: t.user_id, role: t.role, display_name: t.display_name, must_change_password: t.must_change_password }, t.device_id, t.family_id, t.audience);
       await client.query("UPDATE learn.refresh_tokens SET replaced_by = $2 WHERE id = $1", [t.id, newId]);
       await client.query("COMMIT");
       return issued;
@@ -132,7 +136,7 @@ export class TokensService {
   }
 
   private async insert(
-    c: PoolClient, user: { id: string; role: string; display_name: string }, deviceId: string, familyId: string, audience: Audience,
+    c: PoolClient, user: TokenUser, deviceId: string, familyId: string, audience: Audience,
   ) {
     const refresh = randomBytes(32).toString("base64url");
     const expiresAt = new Date(Date.now() + REFRESH_TTL_DAYS * 86_400_000);
@@ -146,7 +150,7 @@ export class TokensService {
       { sub: user.id, role: user.role, sid: familyId }, { algorithm: "RS256", expiresIn: `${ACCESS_TTL_MIN}m`, audience });
     const issued: IssuedTokens = {
       access_token: access, expires_in: ACCESS_TTL_MIN * 60, refresh_token: refresh, refresh_expires_at: expiresAt,
-      user: { id: user.id, name: user.display_name, role: user.role },
+      user: { id: user.id, name: user.display_name, role: user.role, must_change_password: !!user.must_change_password },
     };
     return { id: rows[0].id, issued };
   }

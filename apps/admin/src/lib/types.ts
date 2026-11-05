@@ -11,6 +11,8 @@ export interface StaffUser {
   id: string;
   name: string;
   role: StaffRole;
+  /** Вход по временному паролю из админки (0034) — сначала задать свой. */
+  must_change_password?: boolean;
 }
 
 export interface LoginResponse {
@@ -615,3 +617,45 @@ export interface MediaItem extends MediaMeta {
   used_in?: number | Array<{ id: string; title: string; status: string }>;
   created_by_name?: string | null;
 }
+
+// ---------------------------------------------------------------- «Пользователи» (этап 7, шаг 1)
+
+export type LearnerFilter = "all" | "active7" | "active30" | "inactive30" | "disabled";
+
+export interface AccountBase {
+  id: string;
+  /** null — аналитику почту не показываем (решение владельца 4). */
+  email: string | null;
+  display_name: string;
+  created_at: string;
+  disabled_at: string | null;
+  disabled_reason: string | null;
+  must_change_password: boolean;
+}
+
+export interface LearnerRow extends AccountBase {
+  last_sync_at: string | null;
+  app_version: string | null;
+  lessons_done: number;
+  xp: number;
+}
+
+export interface LearnerPage { total: number; lessons_total: number; items: LearnerRow[] }
+
+export interface UserAction { occurred_at: string; action: string; detail: Record<string, unknown>; actor: string | null }
+
+export interface LearnerDetail {
+  user: AccountBase;
+  settings: { daily_goal_xp: number; time_zone: string; start_level: string | null; goal: string | null } | null;
+  devices: Array<{ device_id: string; registered_at: string; last_sync_at: string | null; app_version: string | null; signed_in: boolean }>;
+  xp: { total: number; level: number; streak: number; longest_streak: number; by_day: Record<string, number> };
+  lessons_done: number;
+  lessons_total: number;
+  recent_lessons: Array<{ lesson_id: string; title: string; status: "in_progress" | "completed"; started_at: string | null; completed_at: string | null }>;
+  answers: { total: number; right: number };
+  studying: number;
+  mistakes: Array<{ sense_id: string; lemma: string | null; gloss_ru: string | null; wrong: number; answers: number }>;
+  actions: UserAction[];
+}
+
+export interface StaffRow extends Omit<AccountBase, "email"> { email: string; role: StaffRole; last_login_at: string | null }
