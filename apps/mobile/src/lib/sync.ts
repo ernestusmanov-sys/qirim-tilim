@@ -63,6 +63,11 @@ export async function syncRelease(db: SQLiteDatabase): Promise<number | null> {
   const { data } = await api<{ latest: { version: number } | null }>("/learn/course");
   const latest = data?.latest?.version ?? null;
   if (latest === null) return null;
+  // Версии релизов только растут, поэтому версия выше последней на сервере — с другого сервера (тестовый
+  // стенд, 2026-11-07: телефон держал релиз 17 стенда, основа отклоняла все события «unknown_release», а
+  // телефон удалял отклонённое — пройденный урок откатывался после синхронизации). Такой релиз убрать:
+  // экран курса берёт старшую версию на телефоне.
+  await db.runAsync("DELETE FROM releases WHERE version > ?", latest);
   const have = await db.getFirstAsync("SELECT 1 FROM releases WHERE version = ?", latest);
   if (!have) {
     const { data: r } = await api<Release>(`/learn/releases/${latest}`);
