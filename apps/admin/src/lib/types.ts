@@ -638,6 +638,8 @@ export interface LearnerRow extends AccountBase {
   app_version: string | null;
   lessons_done: number;
   xp: number;
+  /** Событий, отклонённых сервером за 7 дней (0037). */
+  rejected_7d: number;
 }
 
 export interface LearnerPage { total: number; lessons_total: number; items: LearnerRow[] }
@@ -655,6 +657,12 @@ export interface LearnerDetail {
   answers: { total: number; right: number };
   studying: number;
   mistakes: Array<{ sense_id: string; lemma: string | null; gloss_ru: string | null; wrong: number; answers: number }>;
+  rejected: {
+    total: number;
+    last_7d: number;
+    reasons: Array<{ reason: string; kind: string | null; n: number; last_at: string }>;
+    recent: Array<{ id: string; received_at: string; device_id: string; app_version: string | null; kind: string | null; reason: string; event: unknown }>;
+  };
   actions: UserAction[];
 }
 

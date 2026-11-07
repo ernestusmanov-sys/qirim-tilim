@@ -100,7 +100,8 @@ function Learners({ params, update }: { params: URLSearchParams; update(p: Recor
                 <td><Link href={`/users/${u.id}`}><b>{u.display_name}</b></Link>{u.email && <span className={styles.sub}>{u.email}</span>}</td>
                 <td>{shortDate(u.created_at)}</td>
                 <td>{ago(u.last_sync_at)}</td>
-                <td>{u.app_version ?? "—"} {isOlder(u.app_version, latest) && <span className={`${styles.chip} ${styles.warn}`}>старая</span>}</td>
+                <td>{u.app_version ?? "—"} {isOlder(u.app_version, latest) && <span className={`${styles.chip} ${styles.warn}`}>старая</span>}
+                  {u.rejected_7d > 0 && <span className={`${styles.chip} ${styles.bad}`} title="Событий, отклонённых сервером за 7 дней">отклонено {formatNumber(u.rejected_7d)}</span>}</td>
                 <td className={styles.num}>{formatNumber(u.xp)}</td>
                 <td className={styles.num}>{u.lessons_done} / {list.data?.lessons_total ?? "—"}</td>
                 <td><LearnerStatus disabled={!!u.disabled_at} lastSync={u.last_sync_at} /></td>

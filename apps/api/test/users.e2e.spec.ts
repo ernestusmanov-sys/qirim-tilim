@@ -101,6 +101,19 @@ describe("список и карточка ученика", () => {
     expect(asOwner.body.xp.total).toBe(0);
   });
 
+  it("отклонённые сервером события — в карточке и в списке (0037)", async () => {
+    const a = await http().post("/auth/register").send({ email: "rejected@qirim.test", password: "пароль ученика 1", device_id: "emu" });
+    const ev = { client_event_id: "8c7f0a6e-6d1e-4a52-9a77-0d6c2f1d4e11", occurred_at: new Date().toISOString(),
+      kind: "progress", lesson_id: "4a6336c9-d6e1-4f1c-8b40-2458edf813d5", release_version: 17, status: "completed" };
+    await http().post("/sync/push").set(bearer(a.body.access_token)).send({ app_version: "0.3.7", events: [ev, { kind: "что-то" }] });
+    const card = await http().get(`/admin/users/learners/${a.body.user.id}`).set(bearer(tok.analyst));
+    expect(card.body.rejected).toMatchObject({ total: 2, last_7d: 2 });
+    expect(card.body.rejected.reasons).toEqual(expect.arrayContaining([expect.objectContaining({ reason: "unknown_release", kind: "progress", n: 1 })]));
+    expect(card.body.rejected.recent[0]).toMatchObject({ device_id: "emu", app_version: "0.3.7" });
+    const list = await http().get("/admin/users/learners").query({ q: "rejected@qirim" }).set(bearer(tok.owner));
+    expect(list.body.items[0].rejected_7d).toBe(2);
+  });
+
   it("сотрудник — не ученик: карточка ученика 404", async () => {
     expect((await http().get(`/admin/users/learners/${ids.editor}`).set(bearer(tok.owner))).status).toBe(404);
   });

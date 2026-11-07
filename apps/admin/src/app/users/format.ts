@@ -7,7 +7,7 @@ export function shortDate(iso: string | null): string {
   return new Date(iso).toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric" });
 }
 
-function plural(n: number, one: string, few: string, many: string) {
+export function plural(n: number, one: string, few: string, many: string) {
   const m10 = n % 10;
   const m100 = n % 100;
   if (m10 === 1 && m100 !== 11) return one;
@@ -60,4 +60,29 @@ export function isRecent(iso: string | null, days: number, now = Date.now()): bo
 export function lastDays(n: number, timeZone = "Europe/Simferopol", now = Date.now()): string[] {
   const fmt = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
   return Array.from({ length: n }, (_, i) => fmt.format(new Date(now - (n - 1 - i) * DAY)));
+}
+
+/**
+ * Почему сервер отклонил событие ученика (0037). Код — первая часть причины; после двоеточия — текст
+ * ошибки базы, его показываем как есть.
+ */
+export const REJECTION_LABELS: Record<string, string> = {
+  unknown_release: "Курс на телефоне не с этого сервера (такой версии релиза нет)",
+  invalid: "Событие не прошло проверку",
+  "22P02": "Неверный формат значения для базы",
+  "23502": "Не заполнено обязательное поле",
+  "23503": "Ссылка на несуществующую запись",
+  "23514": "Значение не прошло проверку базы",
+  error: "Ошибка сервера",
+};
+
+export const EVENT_KINDS: Record<string, string> = {
+  answer: "ответ", progress: "прогресс урока", favorite: "избранное", study: "«учить»", setting: "настройка",
+};
+
+export function rejectionLabel(reason: string): string {
+  const code = reason.split(":")[0];
+  if (REJECTION_LABELS[code]) return REJECTION_LABELS[code];
+  // Код ошибки базы (5 знаков) без подписи — как есть; иначе это текст проверки события (zod, по-английски).
+  return /^[0-9A-Z]{5}$/.test(code) ? reason : `${REJECTION_LABELS.invalid} (${reason})`;
 }

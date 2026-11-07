@@ -35,19 +35,25 @@ export class SyncService {
       const releases = new Map((await c.query<{ id: string; version: number }>("SELECT id, version FROM content.releases"))
         .rows.map((r) => [r.version, r.id]));
       const statuses: EventStatus[] = [];
+      const rejected: Array<{ raw: unknown; reason: string }> = [];
+      /** detail — для админки (текст ошибки базы); телефону уходит короткая причина. */
+      const reject = (raw: unknown, id: string | null, reason: string, detail?: string) => {
+        statuses.push({ client_event_id: id, status: "rejected", reason });
+        rejected.push({ raw, reason: detail ? `${reason}: ${detail}` : reason });
+      };
       const touched = { senses: new Set<string>(), lessons: new Set<string>(), lexemes: new Set<string>(), fields: new Set<SettingField>() };
 
       for (const { raw, parsed, error } of events) {
         const id = typeof (raw as { client_event_id?: unknown })?.client_event_id === "string"
           ? (raw as { client_event_id: string }).client_event_id : null;
-        if (!parsed) { statuses.push({ client_event_id: id, status: "rejected", reason: error ?? "invalid" }); continue; }
+        if (!parsed) { reject(raw, id, error ?? "invalid"); continue; }
         // Время — клиентское (порядок действий), но не из будущего и не раньше входа на этом устройстве.
         const at = Math.min(Math.max(Date.parse(parsed.occurred_at), floor), Date.now() + FUTURE_SKEW_MS);
         const occurredAt = new Date(at).toISOString();
         let releaseId: string | null = null;
         if ((parsed.kind === "answer" || parsed.kind === "progress") && parsed.release_version) {
           releaseId = releases.get(parsed.release_version) ?? null;
-          if (!releaseId) { statuses.push({ client_event_id: id, status: "rejected", reason: "unknown_release" }); continue; }
+          if (!releaseId) { reject(raw, id, "unknown_release"); continue; }
         }
         await c.query("SAVEPOINT ev");
         try {
@@ -56,7 +62,8 @@ export class SyncService {
           if (!inserted) { statuses.push({ client_event_id: id, status: "duplicate" }); continue; }
         } catch (e) {
           await c.query("ROLLBACK TO SAVEPOINT ev");
-          statuses.push({ client_event_id: id, status: "rejected", reason: (e as { code?: string }).code ?? "error" });
+          const err = e as { code?: string; message?: string };
+          reject(raw, id, err.code ?? "error", err.message);
           continue;
         }
         statuses.push({ client_event_id: id, status: "accepted" });
@@ -66,12 +73,30 @@ export class SyncService {
         if (parsed.kind === "setting") touched.fields.add(parsed.field);
       }
 
+      await this.saveRejections(c, learner, rejected, appVersion);
       await this.deriveItems(c, learner.id, [...touched.senses]);
       await this.deriveProgress(c, learner.id, [...touched.lessons]);
       await this.deriveFavorites(c, learner.id, [...touched.lexemes]);
       await this.deriveSettings(c, learner.id, [...touched.fields]);
       return { statuses, server_time: new Date().toISOString() };
     });
+  }
+
+  /**
+   * Отклонённое — в learn.sync_rejections (0037): телефон его удалит, а ошибка должна остаться видна в
+   * админке. Событие — как прислано, длинное обрезается до признака.
+   */
+  private async saveRejections(c: PoolClient, l: Learner, rejected: Array<{ raw: unknown; reason: string }>, appVersion?: string) {
+    for (const { raw, reason } of rejected) {
+      const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+      const str = (v: unknown) => (typeof v === "string" ? v.slice(0, 100) : null);
+      const json = JSON.stringify(raw ?? null);
+      await c.query(
+        `INSERT INTO learn.sync_rejections(user_id, device_id, app_version, client_event_id, kind, reason, event)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [l.id, l.device_id, appVersion ?? null, str(r.client_event_id), str(r.kind), reason.slice(0, 500),
+          json.length > 8000 ? JSON.stringify({ truncated: true, length: json.length }) : json]);
+    }
   }
 
   /** Вставка события; false — такое уже было (повторная отправка). */

@@ -301,6 +301,33 @@ describe("синхронизация", () => {
       .toEqual(["accepted", "duplicate", expect.stringMatching(/^rejected/), "rejected:unknown_release", expect.stringMatching(/^rejected/),
         expect.stringMatching(/^rejected/)]);
     expect((await one("SELECT count(*)::int AS n FROM learn.review_events WHERE user_id = $1", [phone.user.id])).n).toBe(1);
+    // Отклонённое остаётся на сервере с причиной (0037): телефон его удалит, ошибку видно в админке.
+    const saved = (await db.query(
+      "SELECT kind, reason, device_id, app_version, event FROM learn.sync_rejections WHERE user_id = $1 ORDER BY reason", [phone.user.id])).rows;
+    expect(saved).toHaveLength(4);
+    expect(saved.every((r) => r.device_id === "phone" && r.app_version === "0.1.0")).toBe(true);
+    expect(saved.find((r) => r.reason === "unknown_release")).toMatchObject({ kind: "answer", event: expect.objectContaining({ release_version: 9999 }) });
+    expect(saved.map((r) => r.kind).sort()).toEqual(["answer", "answer", "progress", "setting"]);
+  });
+
+  it("отклонённое из-за ошибки базы — с текстом ошибки; длинное событие обрезается до признака", async () => {
+    const me = await register("rejections@qirim.test", "emu");
+    const long = answer(minutesAgo(5), "primary", { answer: "а".repeat(3900), exercise_id: "x".repeat(100) });
+    await db.query("ALTER TABLE learn.review_events ADD CONSTRAINT tmp_no_answers CHECK (outcome <> 'primary') NOT VALID");
+    try {
+      const res = await push(me.access_token, [long]);
+      expect(res.body.statuses[0]).toMatchObject({ status: "rejected", reason: "23514" });
+    } finally {
+      await db.query("ALTER TABLE learn.review_events DROP CONSTRAINT tmp_no_answers");
+    }
+    const r = await one("SELECT reason, event FROM learn.sync_rejections WHERE user_id = $1", [me.user.id]);
+    expect(r.reason).toMatch(/^23514: .*tmp_no_answers/);
+    expect(r.event).toMatchObject({ kind: "answer" });
+
+    const huge = { ...answer(minutesAgo(4), "primary"), answer: "я".repeat(20_000) };
+    expect((await push(me.access_token, [huge])).body.statuses[0].status).toBe("rejected");
+    const t = await one("SELECT kind, event FROM learn.sync_rejections WHERE user_id = $1 AND client_event_id = $2", [me.user.id, huge.client_event_id]);
+    expect(t).toMatchObject({ kind: "answer", event: { truncated: true } });
   });
 
   it("ответ на задание, собранное телефоном (мини-урок, 0.3.x): номер задания — не uuid, ответ принят", async () => {

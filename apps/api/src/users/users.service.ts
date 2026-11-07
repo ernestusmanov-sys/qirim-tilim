@@ -55,10 +55,12 @@ export class UsersService {
         SELECT max(last_sync_at) AS last_sync_at,
                (array_agg(app_version ORDER BY last_sync_at DESC NULLS LAST))[1] AS app_version
         FROM learn.devices WHERE user_id = u.id) d ON true`;
-    const rows = await this.db.query<UserRow & { last_sync_at: Date | null; app_version: string | null; lessons_done: number }>(
+    const rows = await this.db.query<UserRow & { last_sync_at: Date | null; app_version: string | null; lessons_done: number; rejected_7d: number }>(
       `SELECT u.id, u.email, u.display_name, u.role, u.created_at, u.disabled_at, u.disabled_reason, u.must_change_password,
               d.last_sync_at, d.app_version,
-              (SELECT count(*)::int FROM learn.user_progress p WHERE p.user_id = u.id AND p.status = 'completed') AS lessons_done
+              (SELECT count(*)::int FROM learn.user_progress p WHERE p.user_id = u.id AND p.status = 'completed') AS lessons_done,
+              (SELECT count(*)::int FROM learn.sync_rejections r
+                WHERE r.user_id = u.id AND r.received_at > now() - interval '7 days') AS rejected_7d
        ${from} WHERE ${where} ORDER BY u.created_at DESC OFFSET $2 LIMIT $3`, [search, q.offset, q.limit]);
     const [{ total }] = await this.db.query<{ total: number }>(`SELECT count(*)::int AS total ${from} WHERE ${where}`, [search]);
     const xp = await this.xpFor(rows.map((r) => r.id));
@@ -68,6 +70,7 @@ export class UsersService {
       items: rows.map((r) => ({
         ...this.publicUser(actor, r),
         last_sync_at: r.last_sync_at, app_version: r.app_version, lessons_done: r.lessons_done, xp: xp.get(r.id)?.total ?? 0,
+        rejected_7d: r.rejected_7d,
       })),
     };
   }
@@ -102,6 +105,16 @@ export class UsersService {
        ORDER BY wrong DESC, answers DESC LIMIT 10`, [id]);
     const [{ studying }] = await this.db.query<{ studying: number }>(
       "SELECT count(*)::int AS studying FROM learn.user_items WHERE user_id = $1 AND studying", [id]);
+    // Отклонённые сервером события (0037): телефон их удалил, здесь они — чтобы ошибку было видно.
+    const [rejectedCount] = await this.db.query<{ total: number; last_7d: number }>(
+      `SELECT count(*)::int AS total, count(*) FILTER (WHERE received_at > now() - interval '7 days')::int AS last_7d
+       FROM learn.sync_rejections WHERE user_id = $1`, [id]);
+    const rejectedReasons = await this.db.query(
+      `SELECT split_part(reason, ':', 1) AS reason, kind, count(*)::int AS n, max(received_at) AS last_at
+       FROM learn.sync_rejections WHERE user_id = $1 GROUP BY 1, 2 ORDER BY last_at DESC LIMIT 20`, [id]);
+    const rejectedRecent = await this.db.query(
+      `SELECT id, received_at, device_id, app_version, kind, reason, event
+       FROM learn.sync_rejections WHERE user_id = $1 ORDER BY received_at DESC LIMIT 20`, [id]);
     return {
       user: this.publicUser(actor, u),
       settings: settings ?? null,
@@ -114,6 +127,7 @@ export class UsersService {
       answers,
       studying,
       mistakes,
+      rejected: { ...rejectedCount, reasons: rejectedReasons, recent: rejectedRecent },
       actions: await this.actions(id),
     };
   }

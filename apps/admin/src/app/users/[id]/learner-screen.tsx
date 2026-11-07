@@ -10,7 +10,7 @@ import type { Session } from "@/lib/session";
 import type { LearnerDetail } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 import { ConfirmDialog, PasswordDialog } from "../dialogs";
-import { ACTION_LABELS, ago, lastDays, shortDate } from "../format";
+import { ACTION_LABELS, ago, EVENT_KINDS, lastDays, plural, rejectionLabel, shortDate } from "../format";
 import { LearnerStatus } from "../users-screen";
 import styles from "../users.module.css";
 
@@ -45,6 +45,12 @@ function Learner({ session }: { session: Session }) {
         <p className="alert alert-warn">Заблокирован {formatDate(u.disabled_at)}{u.disabled_reason ? ` — «${u.disabled_reason}»` : ""}.</p>
       )}
       {u.must_change_password && <p className="alert alert-warn">Выдан временный пароль — ученик ещё не задал свой.</p>}
+      {d.rejected.last_7d > 0 && (
+        <p className="alert alert-error">
+          Сервер отклонил {formatNumber(d.rejected.last_7d)} {plural(d.rejected.last_7d, "событие", "события", "событий")} с телефона за 7 дней — занятия ученика могли не сохраниться.{" "}
+          <a href="#rejected">Подробнее</a>
+        </p>
+      )}
 
       <div className={styles.stats}>
         <Stat value={formatNumber(d.xp.total)} label={`XP · уровень ${d.xp.level}`} />
@@ -127,6 +133,8 @@ function Learner({ session }: { session: Session }) {
         </section>
       </div>
 
+      <Rejected d={d} />
+
       <section className={`panel ${styles.card}`}>
         <h2 className={styles.h2}>Действия над аккаунтом</h2>
         <table className={styles.table}>
@@ -194,5 +202,56 @@ function Days({ d }: { d: LearnerDetail }) {
       </div>
       <div className={styles.dayAxis}><span>{shortDate(`${days[0]}T12:00:00Z`)}</span><span>сегодня</span></div>
     </>
+  );
+}
+
+/**
+ * Отклонённые сервером события (0037). Телефон их удалил — повторять бесполезно, — поэтому без этого раздела
+ * ошибка не видна никому: так месяц терялись ответы (0036) и прогресс телефона с релизом стенда.
+ */
+function Rejected({ d }: { d: LearnerDetail }) {
+  const r = d.rejected;
+  return (
+    <section id="rejected" className={`panel ${styles.card}`}>
+      <h2 className={styles.h2}>Отклонено сервером{r.total > 0 && ` · ${formatNumber(r.total)}`}</h2>
+      {r.total === 0 ? <p className="hint">Сервер принял все события с телефона.</p> : (
+        <>
+          <table className={styles.table}>
+            <thead><tr><th>Причина</th><th>Что</th><th className={styles.num}>Сколько</th><th>Последний раз</th></tr></thead>
+            <tbody>
+              {r.reasons.map((x) => (
+                <tr key={`${x.reason}:${x.kind}`}>
+                  <td title={x.reason}>{rejectionLabel(x.reason)}</td>
+                  <td>{x.kind ? EVENT_KINDS[x.kind] ?? x.kind : "—"}</td>
+                  <td className={styles.num}>{formatNumber(x.n)}</td>
+                  <td>{ago(x.last_at)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <h2 className={styles.h2}>Последние</h2>
+          <table className={styles.table}>
+            <thead><tr><th>Когда</th><th>Версия</th><th>Что</th><th>Ошибка и событие</th></tr></thead>
+            <tbody>
+              {r.recent.map((x) => (
+                <tr key={x.id}>
+                  <td>{formatDate(x.received_at)}</td>
+                  <td>{x.app_version ?? "—"}</td>
+                  <td>{x.kind ? EVENT_KINDS[x.kind] ?? x.kind : "—"}</td>
+                  <td>
+                    <details>
+                      <summary>{x.reason}</summary>
+                      <pre className="mono" style={{ whiteSpace: "pre-wrap", wordBreak: "break-all", fontSize: 12, margin: "6px 0 0" }}>
+                        {JSON.stringify(x.event, null, 2)}
+                      </pre>
+                    </details>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+    </section>
   );
 }
