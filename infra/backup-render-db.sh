@@ -18,4 +18,5 @@ file="$out/qirim_tilim-$(date +%Y-%m-%d_%H%M).dump"
 "$pg_dump_bin" -Fc -Z 6 --no-owner -d "$RENDER_DATABASE_URL?sslmode=require" -f "$file.part"
 mv "$file.part" "$file"
 echo "Копия: $file ($(du -h "$file" | cut -f1))"
-ls -1t "$out"/qirim_tilim-*.dump | tail -n +15 | xargs -r rm --
+# по строке на файл: в пути есть пробел («новая темка»), обычный xargs резал его на куски
+ls -1t "$out"/qirim_tilim-*.dump | tail -n +15 | xargs -r -d '\n' rm --
